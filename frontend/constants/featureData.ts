@@ -102,8 +102,8 @@ export const FEATURES: Feature[] = [
             'Add text, images, shapes or freehand annotations to a PDF document.',
         icon: FilePen,
         color: 'bg-purple-600/10 text-purple-700',
-        badge: 'Coming Soon!!',
-        reDirectURL: '/#'
+        badge: '',
+        reDirectURL: '/edit-pdf'
     },
     {
         title: 'PDF to JPG',
@@ -114,13 +114,13 @@ export const FEATURES: Feature[] = [
         reDirectURL: '/#'
     },
     {
-        title: 'JPG to PDF',
+        title: 'Image to PDF',
         description:
-            'Convert JPG images to PDF in seconds. Easily adjust orientation and margins.',
+            'Convert JPG, PNG, WebP, and other images to PDF in seconds. Easily adjust page size, orientation, and margins.',
         icon: ImagePlus,
         color: 'bg-yellow-500/10 text-yellow-600',
-        badge: 'Coming Soon!!',
-        reDirectURL: '/#'
+        badge: '',
+        reDirectURL: '/image-to-pdf'
     },
     {
         title: 'Sign PDF',

@@ -37,7 +37,14 @@ ALLOWED_SOURCE_PATH_PREFIX = "/compress-inputs/"
 ALLOWED_LEVELS = {"recommended", "less"}
 MAX_ORIGINAL_FILENAME_CHARS = 200
 MAX_OUTPUT_FILENAME_CHARS = 180
-RECOMMENDED_MAX_IMAGE_EDGE = 2200
+RECOMMENDED_MAX_IMAGE_EDGE = 1600
+LESS_MAX_IMAGE_EDGE = 2200
+RECOMMENDED_JPEG_QUALITY = 50
+LESS_JPEG_QUALITY = 72
+MIN_RECOMPRESS_IMAGE_BYTES = 2048
+MIN_RECOMPRESS_IMAGE_EDGE = 48
+MAX_DECODE_PIXELS = 40 * 1000 * 1000
+MAX_DECODE_EDGE = 20000
 MIN_VALID_PDF_BYTES = 5
 MAX_SOURCE_URL_CHARS = 4096
 MAX_SOURCE_URL_QUERY_CHARS = 2048
@@ -642,31 +649,34 @@ def compress_pdf_bytes(pdf_bytes: bytes, level: CompressionLevel, started_at: fl
             strip_metadata(pdf)
             recompress_images(
                 pdf,
-                jpeg_quality=55,
+                jpeg_quality=RECOMMENDED_JPEG_QUALITY,
                 started_at=started_at,
                 max_image_edge=RECOMMENDED_MAX_IMAGE_EDGE,
             )
-            enforce_time_budget(started_at, "optimizing images")
-            pdf.save(
-                output_stream,
-                compress_streams=True,
-                object_stream_mode=pikepdf.ObjectStreamMode.generate,
-                linearize=True,
-                recompress_flate=True,
-            )
         elif level == CompressionLevel.less:
-            pdf.save(
-                output_stream,
-                compress_streams=True,
-                object_stream_mode=pikepdf.ObjectStreamMode.generate,
-                linearize=True,
+            recompress_images(
+                pdf,
+                jpeg_quality=LESS_JPEG_QUALITY,
+                started_at=started_at,
+                max_image_edge=LESS_MAX_IMAGE_EDGE,
             )
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported compression level: {level}")
 
+        enforce_time_budget(started_at, "optimizing images")
+        pdf.save(
+            output_stream,
+            compress_streams=True,
+            object_stream_mode=pikepdf.ObjectStreamMode.generate,
+            linearize=True,
+            recompress_flate=True,
+        )
+
     result = output_stream.getvalue()
     if not result:
         raise HTTPException(status_code=500, detail="Compression produced an empty PDF.")
+    if len(result) >= len(pdf_bytes):
+        return pdf_bytes
     return result
 
 
@@ -685,6 +695,277 @@ def strip_metadata(pdf: pikepdf.Pdf) -> None:
         pass
 
 
+def stream_is_image(obj: Any) -> bool:
+    if not isinstance(obj, pikepdf.Stream):
+        return False
+    try:
+        subtype = obj.get("/Subtype")
+    except Exception:
+        return False
+    return subtype == pikepdf.Name.Image or str(subtype) == "/Image"
+
+
+def collect_image_streams(pdf: pikepdf.Pdf) -> list[pikepdf.Stream]:
+    seen: set[Any] = set()
+    images: list[pikepdf.Stream] = []
+
+    def add(obj: Any) -> None:
+        if not stream_is_image(obj):
+            return
+        key = getattr(obj, "objgen", None) or id(obj)
+        if key in seen:
+            return
+        seen.add(key)
+        images.append(obj)
+
+    try:
+        for obj in pdf.objects:
+            add(obj)
+    except Exception:
+        images.clear()
+        seen.clear()
+
+    if images:
+        return images
+
+    def walk_xobjects(xobjects: Any) -> None:
+        if xobjects is None:
+            return
+        try:
+            items = list(xobjects.items())
+        except Exception:
+            return
+        for _, obj in items:
+            try:
+                add(obj)
+                if not isinstance(obj, pikepdf.Stream):
+                    continue
+                subtype = obj.get("/Subtype")
+                if subtype == pikepdf.Name.Form or str(subtype) == "/Form":
+                    resources = obj.get("/Resources", {})
+                    nested = resources.get("/XObject") if resources else None
+                    walk_xobjects(nested)
+            except Exception:
+                continue
+
+    for page in pdf.pages:
+        try:
+            resources = page.get("/Resources", {})
+            walk_xobjects(resources.get("/XObject") if resources else None)
+        except Exception:
+            continue
+    return images
+
+
+def stream_int(stream_obj: pikepdf.Stream, name: str) -> int:
+    try:
+        value = stream_obj.get(name)
+        if value is None:
+            return 0
+        return int(value)
+    except Exception:
+        return 0
+
+
+def declared_image_size(stream_obj: pikepdf.Stream) -> tuple[int, int]:
+    return stream_int(stream_obj, "/Width"), stream_int(stream_obj, "/Height")
+
+
+def declared_pixels_ok(stream_obj: pikepdf.Stream) -> bool:
+    width, height = declared_image_size(stream_obj)
+    if width <= 0 or height <= 0:
+        return False
+    if width > MAX_DECODE_EDGE or height > MAX_DECODE_EDGE:
+        return False
+    if width * height > MAX_DECODE_PIXELS:
+        return False
+    return True
+
+
+def stream_filter_names(stream_obj: pikepdf.Stream) -> list[str]:
+    try:
+        filters = stream_obj.get("/Filter")
+    except Exception:
+        return []
+    if filters is None:
+        return []
+    if isinstance(filters, pikepdf.Array):
+        return [str(item) for item in filters]
+    return [str(filters)]
+
+
+def stream_has_dct_filter(stream_obj: pikepdf.Stream) -> bool:
+    return any("DCTDecode" in name for name in stream_filter_names(stream_obj))
+
+
+def stream_has_explicit_mask(stream_obj: pikepdf.Stream) -> bool:
+    try:
+        mask = stream_obj.get("/Mask")
+    except Exception:
+        return False
+    if mask is None:
+        return False
+    return str(mask) not in {"/None", "None", "none"}
+
+
+def parse_decode_values(decode: Any) -> list[float] | None:
+    if decode is None or str(decode) in {"/None", "None", "none"}:
+        return None
+    try:
+        values = [float(item) for item in decode]
+    except Exception:
+        return None
+    if len(values) < 2 or len(values) % 2 != 0:
+        return None
+    return values
+
+
+def decode_component_count(mode: str) -> int | None:
+    if mode == "L":
+        return 1
+    if mode == "RGB":
+        return 3
+    if mode == "CMYK":
+        return 4
+    return None
+
+
+def is_default_decode(values: list[float], component_count: int) -> bool:
+    pairs = list(zip(values[0::2], values[1::2]))[:component_count]
+    if len(pairs) < component_count:
+        return False
+    return all(abs(low - 0.0) < 1e-6 and abs(high - 1.0) < 1e-6 for low, high in pairs)
+
+
+def apply_pdf_decode(img: Any, decode: Any) -> Any | None:
+    values = parse_decode_values(decode)
+    if values is None:
+        return img
+    component_count = decode_component_count(img.mode)
+    if component_count is None:
+        return None
+    if len(values) < component_count * 2:
+        return None
+    values = values[: component_count * 2]
+    if is_default_decode(values, component_count):
+        return img
+
+    def make_lut(low: float, high: float) -> list[int]:
+        scale = high - low
+        return [
+            max(0, min(255, int(round((low * 255.0) + (index * scale)))))
+            for index in range(256)
+        ]
+
+    lut: list[int] = []
+    for index in range(component_count):
+        lut.extend(make_lut(values[index * 2], values[index * 2 + 1]))
+    try:
+        return img.point(lut)
+    except Exception:
+        return None
+
+
+def decode_image_stream(stream_obj: pikepdf.Stream, image_cls: Any) -> Any:
+    if not declared_pixels_ok(stream_obj):
+        return None
+
+    try:
+        pdf_image = pikepdf.PdfImage(stream_obj)
+        img = pdf_image.as_pil_image()
+        if img is not None:
+            return img
+    except Exception:
+        pass
+
+    if not stream_has_dct_filter(stream_obj):
+        return None
+
+    try:
+        raw = stream_obj.read_raw_bytes()
+        img = image_cls.open(io.BytesIO(raw))
+        img.load()
+        return img
+    except Exception:
+        return None
+
+
+def flatten_image_on_white(img: Any, image_cls: Any) -> Any:
+    if img.mode == "RGBA":
+        background = image_cls.new("RGB", img.size, (255, 255, 255))
+        background.paste(img, mask=img.split()[-1])
+        return background
+    if img.mode == "LA":
+        background = image_cls.new("L", img.size, 255)
+        background.paste(img.split()[0], mask=img.split()[-1])
+        return background
+    if img.mode == "P":
+        if "transparency" in getattr(img, "info", {}):
+            return flatten_image_on_white(img.convert("RGBA"), image_cls)
+        return img.convert("RGB")
+    if img.mode == "CMYK":
+        return img.convert("RGB")
+    if img.mode not in ("L", "RGB"):
+        return img.convert("RGB")
+    return img
+
+
+def apply_soft_mask(img: Any, stream_obj: pikepdf.Stream, image_cls: Any) -> Any | None:
+    try:
+        smask = stream_obj.get("/SMask")
+    except Exception:
+        smask = None
+
+    if smask is None or str(smask) in {"/None", "None", "none"}:
+        return img
+    if not isinstance(smask, pikepdf.Stream):
+        return None
+    if not declared_pixels_ok(smask):
+        return None
+
+    mask_img = decode_image_stream(smask, image_cls)
+    if mask_img is None:
+        return None
+
+    try:
+        mask_img = mask_img.convert("L")
+        if mask_img.size != img.size:
+            mask_img = mask_img.resize(img.size)
+        rgba = img.convert("RGBA")
+        rgba.putalpha(mask_img)
+        return flatten_image_on_white(rgba, image_cls)
+    except Exception:
+        return None
+
+
+def replace_image_with_jpeg(
+    stream_obj: pikepdf.Stream,
+    jpeg_bytes: bytes,
+    width: int,
+    height: int,
+    mode: str,
+) -> None:
+    stream_obj.write(jpeg_bytes, filter=pikepdf.Name("/DCTDecode"))
+    stream_obj[pikepdf.Name.Width] = width
+    stream_obj[pikepdf.Name.Height] = height
+    stream_obj[pikepdf.Name.BitsPerComponent] = 8
+    stream_obj[pikepdf.Name.ColorSpace] = (
+        pikepdf.Name.DeviceGray if mode == "L" else pikepdf.Name.DeviceRGB
+    )
+    for key in (
+        pikepdf.Name.DecodeParms,
+        pikepdf.Name.Decode,
+        pikepdf.Name.SMask,
+        pikepdf.Name.Mask,
+        pikepdf.Name("/Alternates"),
+    ):
+        try:
+            if key in stream_obj:
+                del stream_obj[key]
+        except Exception:
+            continue
+
+
 def recompress_images(
     pdf: pikepdf.Pdf,
     jpeg_quality: int,
@@ -694,62 +975,100 @@ def recompress_images(
     try:
         from PIL import Image, ImageFile
     except Exception:
+        log_event("compress.images.pillow_unavailable")
         return
 
     previous_load_truncated_images = getattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
+    previous_max_image_pixels = getattr(Image, "MAX_IMAGE_PIXELS", None)
     ImageFile.LOAD_TRUNCATED_IMAGES = True
+    Image.MAX_IMAGE_PIXELS = MAX_DECODE_PIXELS
     resampling = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.LANCZOS)
+    images_seen = 0
+    images_replaced = 0
+    bytes_in = 0
+    bytes_out = 0
 
     try:
-        for page in pdf.pages:
-            enforce_time_budget(started_at, "processing embedded images")
+        image_streams = collect_image_streams(pdf)
+        smask_keys: set[Any] = set()
+        for stream_obj in image_streams:
             try:
-                resources = page.get("/Resources", {})
-                xobjects = resources.get("/XObject", {})
+                smask = stream_obj.get("/SMask")
+                if isinstance(smask, pikepdf.Stream):
+                    smask_keys.add(getattr(smask, "objgen", None) or id(smask))
             except Exception:
                 continue
 
-            for _, obj_ref in getattr(xobjects, "items", lambda: [])():
-                try:
-                    stream_obj = obj_ref
-                    if not isinstance(stream_obj, pikepdf.Stream):
-                        continue
-                    if stream_obj.get("/Subtype") != "/Image":
-                        continue
-
-                    filters = stream_obj.get("/Filter")
-                    filter_name = ""
-                    if isinstance(filters, pikepdf.Array) and len(filters) > 0:
-                        filter_name = str(filters[-1])
-                    elif filters:
-                        filter_name = str(filters)
-
-                    if "/DCTDecode" not in filter_name:
-                        continue
-
-                    raw_jpeg = stream_obj.read_raw_bytes()
-                    img = Image.open(io.BytesIO(raw_jpeg))
-
-                    if img.mode not in ("L", "RGB", "CMYK"):
-                        img = img.convert("RGB")
-
-                    if max_image_edge and max_image_edge > 0:
-                        longest_edge = max(img.size) if img.size else 0
-                        if longest_edge > max_image_edge:
-                            scale = max_image_edge / float(longest_edge)
-                            resized = (
-                                max(1, int(img.size[0] * scale)),
-                                max(1, int(img.size[1] * scale)),
-                            )
-                            img = img.resize(resized, resample=resampling)
-
-                    out = io.BytesIO()
-                    img.save(out, format="JPEG", quality=jpeg_quality, optimize=True, progressive=True)
-                    next_jpeg = out.getvalue()
-                    if len(next_jpeg) >= len(raw_jpeg):
-                        continue
-                    stream_obj.write(next_jpeg, filter=pikepdf.Name("/DCTDecode"))
-                except Exception:
+        for stream_obj in image_streams:
+            enforce_time_budget(started_at, "processing embedded images")
+            try:
+                key = getattr(stream_obj, "objgen", None) or id(stream_obj)
+                if key in smask_keys:
                     continue
+                if stream_obj.get("/ImageMask"):
+                    continue
+                if stream_has_explicit_mask(stream_obj):
+                    continue
+                if not declared_pixels_ok(stream_obj):
+                    continue
+
+                raw_bytes = stream_obj.read_raw_bytes()
+                images_seen += 1
+                bytes_in += len(raw_bytes)
+                if len(raw_bytes) < MIN_RECOMPRESS_IMAGE_BYTES:
+                    continue
+
+                img = decode_image_stream(stream_obj, Image)
+                if img is None:
+                    continue
+                if img.mode == "1":
+                    continue
+
+                img = apply_pdf_decode(img, stream_obj.get("/Decode"))
+                if img is None:
+                    continue
+
+                longest_edge = max(img.size) if img.size else 0
+                if longest_edge < MIN_RECOMPRESS_IMAGE_EDGE:
+                    continue
+
+                masked = apply_soft_mask(img, stream_obj, Image)
+                if masked is None:
+                    continue
+                img = flatten_image_on_white(masked, Image)
+
+                if max_image_edge and max_image_edge > 0 and longest_edge > max_image_edge:
+                    scale = max_image_edge / float(longest_edge)
+                    resized = (
+                        max(1, int(img.size[0] * scale)),
+                        max(1, int(img.size[1] * scale)),
+                    )
+                    img = img.resize(resized, resample=resampling)
+
+                out = io.BytesIO()
+                img.save(out, format="JPEG", quality=jpeg_quality, optimize=True)
+                next_jpeg = out.getvalue()
+                if len(next_jpeg) >= len(raw_bytes):
+                    continue
+
+                replace_image_with_jpeg(
+                    stream_obj,
+                    next_jpeg,
+                    img.size[0],
+                    img.size[1],
+                    img.mode,
+                )
+                images_replaced += 1
+                bytes_out += len(next_jpeg)
+            except Exception:
+                continue
     finally:
         ImageFile.LOAD_TRUNCATED_IMAGES = previous_load_truncated_images
+        Image.MAX_IMAGE_PIXELS = previous_max_image_pixels
+        log_event(
+            "compress.images.optimized",
+            imagesSeen=images_seen,
+            imagesReplaced=images_replaced,
+            sourceImageBytes=bytes_in,
+            rewrittenImageBytes=bytes_out,
+        )

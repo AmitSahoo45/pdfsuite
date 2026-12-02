@@ -38,6 +38,11 @@ const Footer = () => {
                                     Compress PDF
                                 </Link>
                             </li>
+                            <li>
+                                <Link href="/edit-pdf" className="text-sm text-stone-600 transition-colors hover:text-red-600">
+                                    Edit PDF
+                                </Link>
+                            </li>
                         </ul>
                     </div>
 
@@ -46,6 +51,11 @@ const Footer = () => {
                             Convert
                         </h3>
                         <ul className="mt-3 space-y-2" role="list">
+                            <li>
+                                <Link href="/image-to-pdf" className="text-sm text-stone-600 transition-colors hover:text-red-600">
+                                    Image to PDF
+                                </Link>
+                            </li>
                             <li>
                                 <span className="text-sm text-stone-400">PDF to Word</span>
                             </li>

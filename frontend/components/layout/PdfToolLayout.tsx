@@ -11,7 +11,7 @@ import WorkPhase from './WorkPhase';
 import BottomActionBar from './BottomActionBar';
 import ResultSummaryPanel from './ResultSummaryPanel';
 
-interface PdfToolLayoutProps {
+interface PdfToolLayoutProps<TFile extends FileMeta = FileMeta> {
     title: string;
     description: string;
     actionLabel: string;
@@ -20,7 +20,7 @@ interface PdfToolLayoutProps {
     actionDisabled?: boolean;
 
     dropzone: PdfDropzone;
-    files: FileMeta[];
+    files: TFile[];
 
     isProcessing: boolean;
     isGeneratingPreviews: boolean;
@@ -47,10 +47,14 @@ interface PdfToolLayoutProps {
     result?: ToolResult | null;
     summary?: ToolSummary | null;
     sidebar?: React.ReactNode;
-    fileCardRenderer?: (file: FileMeta) => React.ReactNode;
+    fileCardRenderer?: (file: TFile, index: number) => React.ReactNode;
+    dropOverlayText?: string;
+    selectButtonLabel?: string;
+    dropHintText?: string;
+    acceptedFormatsHint?: string;
 }
 
-const PdfToolLayout: React.FC<PdfToolLayoutProps> = ({
+function PdfToolLayout<TFile extends FileMeta = FileMeta>({
     title,
     description,
     actionLabel,
@@ -75,7 +79,11 @@ const PdfToolLayout: React.FC<PdfToolLayoutProps> = ({
     summary,
     sidebar,
     fileCardRenderer,
-}) => {
+    dropOverlayText = 'Drop PDF files anywhere!',
+    selectButtonLabel,
+    dropHintText,
+    acceptedFormatsHint,
+}: PdfToolLayoutProps<TFile>) {
     const { getRootProps, getInputProps, open, isDragActive } = dropzone;
     const hasFiles = files.length > 0;
     const isDisabled = isProcessing || isGeneratingPreviews;
@@ -91,7 +99,7 @@ const PdfToolLayout: React.FC<PdfToolLayoutProps> = ({
                 className={`pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-white/80 backdrop-blur-sm transition-opacity duration-300 ease-in-out ${isDragActive ? 'opacity-100' : 'opacity-0'}`}
             >
                 <div className="rounded-xl border-4 border-dashed border-indigo-500 bg-white p-10 text-2xl font-semibold text-indigo-700 shadow-2xl">
-                    Drop PDF files anywhere!
+                    {dropOverlayText}
                 </div>
             </div>
 
@@ -103,6 +111,9 @@ const PdfToolLayout: React.FC<PdfToolLayoutProps> = ({
                     isDisabled={isDisabled}
                     maxFiles={fileLimits.maxFiles}
                     maxFileSizeMB={fileLimits.maxFileSizeMB}
+                    selectButtonLabel={selectButtonLabel}
+                    dropHintText={dropHintText}
+                    acceptedFormatsHint={acceptedFormatsHint}
                 />
             ) : (
                 <>
@@ -138,6 +149,6 @@ const PdfToolLayout: React.FC<PdfToolLayoutProps> = ({
             )}
         </div>
     );
-};
+}
 
 export default PdfToolLayout;

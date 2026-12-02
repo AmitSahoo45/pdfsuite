@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const UPLOAD_TOKEN_TTL_MS = 10 * 60 * 1000;
-const ALLOWED_CONTENT_TYPES = ['application/pdf'];
+const ALLOWED_CONTENT_TYPES = ['application/pdf', 'application/octet-stream'];
 const SAFE_PATHNAME_PATTERN = /^[a-zA-Z0-9/_\-.]+$/;
 const COMPRESS_INPUT_PATH_PREFIX = 'compress-inputs/';
 const MAX_ORIGINAL_FILENAME_LENGTH = 200;
@@ -254,11 +254,6 @@ export async function POST(request: Request) {
                         sizeBytes: parsedPayload.sizeBytes ?? null,
                     }),
                 };
-            },
-            onUploadCompleted: async ({ blob }) => {
-                // Placeholder hook for future persistence/analytics. We intentionally do nothing
-                // here because PDFSuite is stateless and does not store user records.
-                void blob;
             },
         });
 

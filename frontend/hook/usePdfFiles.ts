@@ -23,6 +23,7 @@ import { debounce, uuid } from '@/lib/utils';
 export interface UsePdfFilesOptions {
     maxFiles?: number;
     maxFileSizeMB?: number;
+    multiple?: boolean;
 }
 
 export type PdfDropzone = Pick<
@@ -35,6 +36,7 @@ export type PdfDndSensors = ReturnType<typeof useSensors>;
 export function usePdfFiles(options?: UsePdfFilesOptions) {
     const maxFiles = options?.maxFiles ?? MAX_FILES;
     const maxFileSizeMB = options?.maxFileSizeMB ?? MAX_FILE_SIZE_MB;
+    const multiple = options?.multiple ?? true;
 
     const [pdfFiles, setPdfFiles] = useState<Array<FileMeta>>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -202,7 +204,7 @@ export function usePdfFiles(options?: UsePdfFilesOptions) {
     const dropzone = useDropzone({
         onDrop: addFiles,
         accept: { 'application/pdf': ['.pdf'] },
-        multiple: true,
+        multiple,
         maxFiles,
         maxSize: maxFileSizeMB * 1024 * 1024,
         onDropRejected,
@@ -229,19 +231,28 @@ export function usePdfFiles(options?: UsePdfFilesOptions) {
         setPdfFiles((prevFiles) => {
             const fileToRemove = prevFiles.find((f) => f.id === id);
             revokeBlobUrl(fileToRemove?.previewImageUrl);
-            return prevFiles.filter((p) => p.id !== id);
+            const next = prevFiles.filter((p) => p.id !== id);
+            pdfFilesRef.current = next;
+            return next;
         });
         setSortingOrder(null);
     }, []);
 
     // ── Clear all files ──────────────────────────────────────────────────
     const handleClearFiles = useCallback(() => {
-        pdfFiles.forEach((f) => {
+        pdfFilesRef.current.forEach((f) => {
             revokeBlobUrl(f.previewImageUrl);
         });
+        pdfFilesRef.current = [];
+        pendingPreviewSlotsRef.current = 0;
         setPdfFiles([]);
         setSortingOrder(null);
-    }, [pdfFiles]);
+    }, []);
+
+    const replaceFiles = useCallback(async (files: File[]) => {
+        handleClearFiles();
+        await addFiles(files);
+    }, [addFiles, handleClearFiles]);
 
     // ── Sort by name ─────────────────────────────────────────────────────
     const handleSortByName = useMemo(
@@ -283,6 +294,8 @@ export function usePdfFiles(options?: UsePdfFilesOptions) {
         handleRotate,
         handleRemoveFile,
         handleClearFiles,
+        replaceFiles,
+        addFiles,
         handleSortByName,
 
         // Derived

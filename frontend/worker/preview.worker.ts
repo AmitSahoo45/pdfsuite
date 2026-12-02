@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 
+import { PDFJS_WORKER_SRC } from '../lib/pdfjsWorker';
+
 // ─── Polyfills (MUST run before pdfjs-dist loads) ────────────────────────────
 
 if (typeof self.OffscreenCanvas === 'undefined') {
@@ -53,9 +55,7 @@ let pdfjsReady: Promise<typeof import('pdfjs-dist')> | null = null;
 function getPdfjs(): Promise<typeof import('pdfjs-dist')> {
     if (!pdfjsReady) {
         pdfjsReady = import('pdfjs-dist').then((pdfjs) => {
-            const pdfjsVersion = '5.2.133';
-            pdfjs.GlobalWorkerOptions.workerSrc =
-                `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsVersion}/build/pdf.worker.min.mjs`;
+            pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SRC;
             return pdfjs;
         });
     }

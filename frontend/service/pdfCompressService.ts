@@ -118,19 +118,29 @@ export const compressPdfFile = async ({
     try {
         throwIfAborted(signal);
 
+        onUploadProgress?.({
+            loaded: 0,
+            total: file.size,
+            percentage: 0,
+        });
+
         const uploaded = await upload(buildUploadPathname(file.name), file, {
-            // Keep this env-toggled because `private` uploads require a private Blob store.
             access: SOURCE_UPLOAD_ACCESS,
-            contentType: file.type || 'application/pdf',
+            contentType: 'application/pdf',
             handleUploadUrl: CLIENT_UPLOAD_ROUTE,
             abortSignal: signal,
-            multipart: file.size >= 8 * 1024 * 1024,
+            multipart: false,
             clientPayload: JSON.stringify({
                 tool: 'compress-pdf',
                 originalFilename: file.name,
                 sizeBytes: file.size,
             }),
-            onUploadProgress,
+        });
+
+        onUploadProgress?.({
+            loaded: file.size,
+            total: file.size,
+            percentage: 100,
         });
 
         throwIfAborted(signal);

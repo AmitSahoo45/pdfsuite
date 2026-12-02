@@ -9,8 +9,8 @@ import FileCard from '@/components/layout/filecard';
 import type { FileMeta } from '@/hook/fileMeta';
 import type { PdfDndSensors } from '@/hook/usePdfFiles';
 
-interface WorkPhaseProps {
-    files: FileMeta[];
+interface WorkPhaseProps<TFile extends FileMeta = FileMeta> {
+    files: TFile[];
     topPanel?: React.ReactNode;
 
     // File operations
@@ -33,10 +33,10 @@ interface WorkPhaseProps {
     sidebar?: React.ReactNode;
 
     // Optional custom renderer
-    fileCardRenderer?: (file: FileMeta) => React.ReactNode;
+    fileCardRenderer?: (file: TFile, index: number) => React.ReactNode;
 }
 
-const WorkPhase: React.FC<WorkPhaseProps> = ({
+function WorkPhase<TFile extends FileMeta = FileMeta>({
     files,
     topPanel,
     onRemoveFile,
@@ -51,7 +51,7 @@ const WorkPhase: React.FC<WorkPhaseProps> = ({
     handleDragEnd,
     sidebar,
     fileCardRenderer,
-}) => {
+}: WorkPhaseProps<TFile>) {
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
     return (
@@ -164,10 +164,10 @@ const WorkPhase: React.FC<WorkPhaseProps> = ({
                             strategy={rectSortingStrategy}
                         >
                             <div className="grid touch-none grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 justify-items-center">
-                                {files.map((f) =>
+                                {files.map((f, index) =>
                                     fileCardRenderer ? (
                                         <React.Fragment key={f.id}>
-                                            {fileCardRenderer(f)}
+                                            {fileCardRenderer(f, index)}
                                         </React.Fragment>
                                     ) : (
                                         <FileCard
@@ -191,6 +191,6 @@ const WorkPhase: React.FC<WorkPhaseProps> = ({
             </div>
         </div>
     );
-};
+}
 
 export default WorkPhase;

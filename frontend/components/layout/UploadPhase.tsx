@@ -10,6 +10,9 @@ interface UploadPhaseProps {
     isDisabled: boolean;
     maxFiles: number;
     maxFileSizeMB: number;
+    selectButtonLabel?: string;
+    dropHintText?: string;
+    acceptedFormatsHint?: string;
 }
 
 const UploadPhase: React.FC<UploadPhaseProps> = ({
@@ -19,6 +22,9 @@ const UploadPhase: React.FC<UploadPhaseProps> = ({
     isDisabled,
     maxFiles,
     maxFileSizeMB,
+    selectButtonLabel = 'Select PDF file',
+    dropHintText = 'or drop PDF here',
+    acceptedFormatsHint,
 }) => {
     return (
         <div className="flex min-h-[70vh] flex-col items-center justify-center px-4">
@@ -38,15 +44,20 @@ const UploadPhase: React.FC<UploadPhaseProps> = ({
                     className="mx-auto flex items-center gap-3 rounded-xl bg-red-500 px-12 py-4 text-lg font-semibold text-white shadow-lg transition-all hover:bg-red-600 hover:shadow-xl active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     <Upload className="h-5 w-5" />
-                    Select PDF file
+                    {selectButtonLabel}
                 </button>
 
                 <p className="mt-4 text-sm text-gray-400">
-                    or drop PDF here
+                    {dropHintText}
                 </p>
                 <p className="mt-1 text-xs text-gray-300">
                     Max {maxFiles} files, {maxFileSizeMB}MB per file
                 </p>
+                {acceptedFormatsHint && (
+                    <p className="mt-1 text-xs text-gray-400">
+                        {acceptedFormatsHint}
+                    </p>
+                )}
             </div>
         </div>
     );
