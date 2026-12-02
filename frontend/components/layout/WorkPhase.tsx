@@ -34,6 +34,9 @@ interface WorkPhaseProps<TFile extends FileMeta = FileMeta> {
 
     // Optional custom renderer
     fileCardRenderer?: (file: TFile, index: number) => React.ReactNode;
+
+    // Let touch swipes on the grid scroll the page (cards must use delayed touch dragging).
+    allowGridTouchScroll?: boolean;
 }
 
 function WorkPhase<TFile extends FileMeta = FileMeta>({
@@ -51,6 +54,7 @@ function WorkPhase<TFile extends FileMeta = FileMeta>({
     handleDragEnd,
     sidebar,
     fileCardRenderer,
+    allowGridTouchScroll = false,
 }: WorkPhaseProps<TFile>) {
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
@@ -163,7 +167,7 @@ function WorkPhase<TFile extends FileMeta = FileMeta>({
                             items={files.map((f) => f.id)}
                             strategy={rectSortingStrategy}
                         >
-                            <div className="grid touch-none grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 justify-items-center">
+                            <div className={`grid ${allowGridTouchScroll ? '' : 'touch-none '}grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 justify-items-center`}>
                                 {files.map((f, index) =>
                                     fileCardRenderer ? (
                                         <React.Fragment key={f.id}>

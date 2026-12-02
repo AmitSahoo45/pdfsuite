@@ -8,7 +8,7 @@ const NAV_LINKS = [
     { href: '/merge-pdf', label: 'Merge' },
     { href: '/split-pdf', label: 'Split' },
     { href: '/edit-pdf', label: 'Edit' },
-    { href: '/image-to-pdf', label: 'Image to PDF' },
+    { href: '/image-to-pdf', label: 'JPG to PDF' },
     { href: '/compress-pdf', label: 'Compress' },
     { href: '/#tools', label: 'All Tools' },
 ] as const;

@@ -114,7 +114,7 @@ export const FEATURES: Feature[] = [
         reDirectURL: '/#'
     },
     {
-        title: 'Image to PDF',
+        title: 'JPG to PDF',
         description:
             'Convert JPG, PNG, WebP, and other images to PDF in seconds. Easily adjust page size, orientation, and margins.',
         icon: ImagePlus,

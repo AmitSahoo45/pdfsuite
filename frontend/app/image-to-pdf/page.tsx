@@ -8,6 +8,7 @@ import ImageToPdfSidebar from '@/components/image-to-pdf/ImageToPdfSidebar';
 import PdfToolLayout from '@/components/layout/PdfToolLayout';
 import { useImageFiles } from '@/hook/useImageFiles';
 import { useImageToPdf } from '@/hook/useImageToPdf';
+import { ACCEPTED_IMAGE_FORMATS_LABEL } from '@/types/imageToPdf';
 
 const ImageToPDF = () => {
     const images = useImageFiles();
@@ -15,6 +16,14 @@ const ImageToPDF = () => {
         imageFiles: images.imageFiles,
         setIsLoading: images.setIsLoading,
     });
+
+    const isBusy = images.isLoading;
+    const layout = {
+        pageSize: converter.pageSize,
+        orientation: converter.orientation,
+        margin: converter.margin,
+        fitMode: converter.fitMode,
+    };
 
     const sidebar = (
         <ImageToPdfSidebar
@@ -28,20 +37,22 @@ const ImageToPDF = () => {
             onFitModeChange={converter.setFitMode}
             mergeIntoSinglePdf={converter.mergeIntoSinglePdf}
             onMergeIntoSinglePdfChange={converter.setMergeIntoSinglePdf}
+            imageCount={images.imageFiles.length}
+            disabled={isBusy}
         />
     );
 
     return (
         <PdfToolLayout
-            title="Image to PDF"
-            description="Convert JPG, PNG, WebP, and other images into PDF in seconds. Reorder pages, rotate, and adjust page layout right in your browser."
+            title="JPG to PDF"
+            description="Convert JPG, PNG, TIFF and other images to PDF in seconds. Reorder and rotate images, and adjust page size, orientation and margins right in your browser."
             actionLabel="Convert to PDF"
             actionIcon={<FileOutput className="h-5 w-5" />}
             onAction={converter.handleConvertImages}
-            actionDisabled={images.imageFiles.length === 0}
+            actionDisabled={images.imageFiles.length === 0 || images.isGeneratingPreviews}
             dropzone={images.dropzone}
             files={images.imageFiles}
-            isProcessing={images.isLoading}
+            isProcessing={isBusy}
             isGeneratingPreviews={images.isGeneratingPreviews}
             progressPercent={converter.progressPercent}
             progressLabel={converter.progressLabel}
@@ -62,11 +73,14 @@ const ImageToPDF = () => {
             dropOverlayText="Drop images anywhere!"
             selectButtonLabel="Select images"
             dropHintText="or drop images here"
-            acceptedFormatsHint="Supports JPG, PNG, WebP, GIF, BMP, and AVIF"
+            acceptedFormatsHint={`Supports ${ACCEPTED_IMAGE_FORMATS_LABEL}`}
+            allowGridTouchScroll
             fileCardRenderer={(file, index) => (
                 <ImageFileCard
                     file={file}
                     pageNumber={index + 1}
+                    layout={layout}
+                    disabled={isBusy}
                     onRotate={images.handleRotate}
                     onRemove={images.handleRemoveFile}
                 />

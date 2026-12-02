@@ -53,7 +53,7 @@ const Footer = () => {
                         <ul className="mt-3 space-y-2" role="list">
                             <li>
                                 <Link href="/image-to-pdf" className="text-sm text-stone-600 transition-colors hover:text-red-600">
-                                    Image to PDF
+                                    JPG to PDF
                                 </Link>
                             </li>
                             <li>

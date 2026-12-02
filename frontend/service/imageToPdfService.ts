@@ -1,30 +1,48 @@
 import {
     clip,
-    degrees,
+    concatTransformationMatrix,
+    drawObject,
     endPath,
     PDFDocument,
     popGraphicsState,
     pushGraphicsState,
     rectangle,
     type PDFImage,
+    type PDFOperator,
 } from 'pdf-lib';
 
-import { prepareImageForPdf, transcodeImageViaCanvas } from '@/lib/imagePrepare';
+import { prepareImageFileForPdf, type PreparedImageFile } from '@/lib/imagePrepare';
 import {
     buildImagePdfFilename,
+    computeImageDrawMatrix,
     computeImagePagePlacement,
     dedupeFilenames,
+    normalizeExifOrientation,
+    orientedSize,
 } from '@/lib/imageToPdfLayout';
 import { isAbortError, throwIfAborted } from '@/service/processing';
-import type { ImageFileMeta, ImageToPdfOptions } from '@/types/imageToPdf';
+import type {
+    ImageFileMeta,
+    ImagePageLayoutOptions,
+    ImageToPdfOptions,
+    PreparedPdfPage,
+} from '@/types/imageToPdf';
 import type { ToolProcessingProgress } from '@/types/toolProcessing';
 
-export interface PreparedPdfImage {
+export type { PreparedPdfPage } from '@/types/imageToPdf';
+
+/** One input image. `prepare` runs lazily so only one image is decoded/held at a time. */
+export interface ImageToPdfSource {
     name: string;
-    format: 'jpeg' | 'png';
-    bytes: Uint8Array;
     rotation: number;
-    onEmbedErrorFallback?: () => Promise<{ format: 'jpeg' | 'png'; bytes: Uint8Array }>;
+    prepare: () => Promise<PreparedImageFile>;
+}
+
+/** A single-page, already prepared image (kept for callers that have the bytes in hand). */
+export interface PreparedPdfImage extends PreparedPdfPage {
+    name: string;
+    rotation: number;
+    onEmbedErrorFallback?: () => Promise<PreparedPdfPage>;
 }
 
 export interface ImageConvertWarning {
@@ -43,38 +61,49 @@ export interface ImageToPdfResult {
     warnings: ImageConvertWarning[];
 }
 
-const embedPreparedImage = async (
-    doc: PDFDocument,
-    image: Pick<PreparedPdfImage, 'format' | 'bytes'>
-): Promise<PDFImage> => (
-    image.format === 'png'
-        ? doc.embedPng(image.bytes)
-        : doc.embedJpg(image.bytes)
+export const MERGED_PDF_FILENAME = 'images_to_pdf.pdf';
+
+const embedPage = (doc: PDFDocument, page: PreparedPdfPage): Promise<PDFImage> => (
+    page.format === 'png'
+        ? doc.embedPng(page.bytes)
+        : doc.embedJpg(page.bytes)
 );
 
+/**
+ * Embeds right away (embed() deflates PNGs now and drops the decoded pixels) so memory
+ * stays flat and the work is spread over the progress steps instead of one long save().
+ */
 const embedWithFallback = async (
     doc: PDFDocument,
-    image: PreparedPdfImage
-): Promise<PDFImage> => {
+    page: PreparedPdfPage,
+    fallback: PreparedImageFile['fallback']
+): Promise<{ image: PDFImage; page: PreparedPdfPage }> => {
     try {
-        return await embedPreparedImage(doc, image);
+        const image = await embedPage(doc, page);
+        await image.embed();
+        return { image, page };
     } catch (error) {
-        if (!image.onEmbedErrorFallback)
+        if (!fallback)
             throw error;
-        const transcoded = await image.onEmbedErrorFallback();
-        return embedPreparedImage(doc, transcoded);
+        const replacement = await fallback();
+        const image = await embedPage(doc, replacement);
+        await image.embed();
+        return { image, page: replacement };
     }
 };
 
 const drawImageOnNewPage = (
     doc: PDFDocument,
-    embedded: PDFImage,
+    image: PDFImage,
+    page: PreparedPdfPage,
     rotation: number,
-    options: ImageToPdfOptions
+    options: ImagePageLayoutOptions
 ) => {
+    const orientation = normalizeExifOrientation(page.orientation ?? 1);
+    const upright = orientedSize(image.width, image.height, orientation);
     const placement = computeImagePagePlacement({
-        imageWidth: embedded.width,
-        imageHeight: embedded.height,
+        imageWidth: page.layoutWidth ?? upright.width,
+        imageHeight: page.layoutHeight ?? upright.height,
         rotation,
         pageSize: options.pageSize,
         orientation: options.orientation,
@@ -82,10 +111,11 @@ const drawImageOnNewPage = (
         fitMode: options.fitMode,
     });
 
-    const page = doc.addPage([placement.pageWidth, placement.pageHeight]);
+    const pdfPage = doc.addPage([placement.pageWidth, placement.pageHeight]);
+    const xObject = pdfPage.node.newXObject('Image', image.ref);
+    const operators: PDFOperator[] = [pushGraphicsState()];
     if (placement.needsClip) {
-        page.pushOperators(
-            pushGraphicsState(),
+        operators.push(
             rectangle(
                 placement.contentRect.x,
                 placement.contentRect.y,
@@ -96,84 +126,104 @@ const drawImageOnNewPage = (
             endPath()
         );
     }
-
-    page.drawImage(embedded, {
-        x: placement.draw.x,
-        y: placement.draw.y,
-        width: placement.draw.width,
-        height: placement.draw.height,
-        rotate: degrees(placement.draw.rotateDeg),
-    });
-
-    if (placement.needsClip)
-        page.pushOperators(popGraphicsState());
+    operators.push(
+        concatTransformationMatrix(...computeImageDrawMatrix(placement, orientation)),
+        drawObject(xObject),
+        popGraphicsState()
+    );
+    pdfPage.pushOperators(...operators);
 };
 
-export interface ConvertPreparedImagesOptions {
-    images: PreparedPdfImage[];
+/** Adds every page of one source, calling `onPageAdded` after each page. */
+const addSourcePages = async (
+    doc: PDFDocument,
+    source: ImageToPdfSource,
+    options: ImagePageLayoutOptions,
+    signal: AbortSignal | undefined,
+    onPageAdded: () => void
+): Promise<void> => {
+    const prepared = await source.prepare();
+    throwIfAborted(signal);
+    for await (const page of prepared.pages) {
+        throwIfAborted(signal);
+        const embedded = await embedWithFallback(doc, page, prepared.fallback);
+        throwIfAborted(signal);
+        drawImageOnNewPage(doc, embedded.image, embedded.page, source.rotation, options);
+        onPageAdded();
+    }
+};
+
+const describeFailure = (error: unknown, addedPages: number, fallbackMessage: string): string => {
+    const message = error instanceof Error ? error.message : fallbackMessage;
+    return addedPages > 0
+        ? `Only the first ${addedPages} page(s) could be added. ${message}`
+        : message;
+};
+
+export interface ConvertImageSourcesOptions {
+    sources: ImageToPdfSource[];
     options: ImageToPdfOptions;
     signal?: AbortSignal;
     onProgress?: (progress: ToolProcessingProgress) => void;
 }
 
-export const convertPreparedImagesToPdf = async ({
-    images,
+export const convertImageSourcesToPdf = async ({
+    sources,
     options,
     signal,
     onProgress,
-}: ConvertPreparedImagesOptions): Promise<ImageToPdfResult> => {
+}: ConvertImageSourcesOptions): Promise<ImageToPdfResult> => {
     throwIfAborted(signal);
 
-    if (images.length === 0)
+    if (sources.length === 0)
         throw new Error('Add at least one image to convert.');
 
     const warnings: ImageConvertWarning[] = [];
-    const total = images.length;
+    const total = sources.length;
+    const reportStart = (index: number) => onProgress?.({
+        completed: index,
+        total,
+        currentFileName: sources[index].name,
+        stage: 'convert',
+    });
 
-    if (options.mergeIntoSinglePdf) {
+    if (options.mergeIntoSinglePdf || sources.length === 1) {
         const doc = await PDFDocument.create();
         const succeededNames: string[] = [];
 
-        for (let index = 0; index < images.length; index++) {
-            const image = images[index];
+        for (let index = 0; index < sources.length; index++) {
+            const source = sources[index];
             throwIfAborted(signal);
+            reportStart(index);
 
+            let addedPages = 0;
             try {
-                const embedded = await embedWithFallback(doc, image);
-                throwIfAborted(signal);
-                drawImageOnNewPage(doc, embedded, image.rotation, options);
-                succeededNames.push(image.name);
+                await addSourcePages(doc, source, options, signal, () => { addedPages += 1; });
             } catch (error) {
                 if (isAbortError(error))
                     throw error;
                 warnings.push({
-                    fileName: image.name,
-                    message: error instanceof Error ? error.message : 'Unable to add image to PDF.',
-                });
-            } finally {
-                onProgress?.({
-                    completed: index + 1,
-                    total,
-                    currentFileName: image.name,
-                    stage: 'convert',
+                    fileName: source.name,
+                    message: describeFailure(error, addedPages, 'Unable to add image to PDF.'),
                 });
             }
+            if (addedPages > 0)
+                succeededNames.push(source.name);
         }
 
         throwIfAborted(signal);
         if (doc.getPageCount() === 0)
             throw new Error('No images could be converted to PDF. Check the input files.');
 
+        onProgress?.({ completed: total, total, stage: 'save' });
         const bytes = await doc.save();
         throwIfAborted(signal);
 
-        const filename = succeededNames.length === 1
-            ? buildImagePdfFilename(succeededNames[0])
-            : 'images_to_pdf.pdf';
-
         return {
             outputs: [{
-                filename,
+                filename: succeededNames.length === 1
+                    ? buildImagePdfFilename(succeededNames[0])
+                    : MERGED_PDF_FILENAME,
                 mimeType: 'application/pdf',
                 bytes,
             }],
@@ -183,35 +233,30 @@ export const convertPreparedImagesToPdf = async ({
 
     const successfulOutputs: Array<{ rawFilename: string; bytes: Uint8Array }> = [];
 
-    for (let index = 0; index < images.length; index++) {
-        const image = images[index];
+    for (let index = 0; index < sources.length; index++) {
+        const source = sources[index];
         throwIfAborted(signal);
+        reportStart(index);
 
+        const doc = await PDFDocument.create();
+        let addedPages = 0;
         try {
-            const doc = await PDFDocument.create();
-            const embedded = await embedWithFallback(doc, image);
-            throwIfAborted(signal);
-            drawImageOnNewPage(doc, embedded, image.rotation, options);
-            const bytes = await doc.save();
-            throwIfAborted(signal);
-
-            successfulOutputs.push({
-                rawFilename: buildImagePdfFilename(image.name),
-                bytes,
-            });
+            await addSourcePages(doc, source, options, signal, () => { addedPages += 1; });
         } catch (error) {
             if (isAbortError(error))
                 throw error;
             warnings.push({
-                fileName: image.name,
-                message: error instanceof Error ? error.message : 'Unable to convert image to PDF.',
+                fileName: source.name,
+                message: describeFailure(error, addedPages, 'Unable to convert image to PDF.'),
             });
-        } finally {
-            onProgress?.({
-                completed: index + 1,
-                total,
-                currentFileName: image.name,
-                stage: 'convert',
+        }
+
+        if (addedPages > 0) {
+            const bytes = await doc.save();
+            throwIfAborted(signal);
+            successfulOutputs.push({
+                rawFilename: buildImagePdfFilename(source.name),
+                bytes,
             });
         }
     }
@@ -220,6 +265,7 @@ export const convertPreparedImagesToPdf = async ({
     if (successfulOutputs.length === 0)
         throw new Error('No images could be converted to PDF. Check the input files.');
 
+    onProgress?.({ completed: total, total, stage: 'save' });
     const dedupedNames = dedupeFilenames(successfulOutputs.map((item) => item.rawFilename));
     return {
         outputs: successfulOutputs.map((item, index) => ({
@@ -231,75 +277,40 @@ export const convertPreparedImagesToPdf = async ({
     };
 };
 
-export interface ConvertImageFilesOptions {
-    files: ImageFileMeta[];
-    options: ImageToPdfOptions;
-    signal?: AbortSignal;
-    onProgress?: (progress: ToolProcessingProgress) => void;
+async function* onePage(page: PreparedPdfPage): AsyncGenerator<PreparedPdfPage> {
+    yield page;
 }
 
-export const convertImageFilesToPdf = async ({
-    files,
-    options,
-    signal,
-    onProgress,
-}: ConvertImageFilesOptions): Promise<ImageToPdfResult> => {
-    throwIfAborted(signal);
+export interface ConvertPreparedImagesOptions extends Omit<ConvertImageSourcesOptions, 'sources'> {
+    images: PreparedPdfImage[];
+}
 
-    const prepared: PreparedPdfImage[] = [];
-    const warnings: ImageConvertWarning[] = [];
-    const total = files.length;
-
-    for (let index = 0; index < files.length; index++) {
-        const item = files[index];
-        throwIfAborted(signal);
-
-        try {
-            const data = await prepareImageForPdf(item.file);
-            throwIfAborted(signal);
-            prepared.push({
-                name: item.name,
-                format: data.format,
-                bytes: data.bytes,
-                rotation: item.rotation,
-                onEmbedErrorFallback: () => transcodeImageViaCanvas(item.file, 'image/png'),
-            });
-        } catch (error) {
-            if (isAbortError(error))
-                throw error;
-            warnings.push({
-                fileName: item.name,
-                message: error instanceof Error ? error.message : 'Unable to read image.',
-            });
-        } finally {
-            onProgress?.({
-                completed: index + 1,
-                total: total * 2,
-                currentFileName: item.name,
-                stage: 'prepare',
-            });
-        }
-    }
-
-    if (prepared.length === 0)
-        throw new Error('No images could be read. Check the input files.');
-
-    const converted = await convertPreparedImagesToPdf({
-        images: prepared,
-        options,
-        signal,
-        onProgress: ({ completed, total: convertTotal, currentFileName }) => {
-            onProgress?.({
-                completed: total + completed,
-                total: total + convertTotal,
-                currentFileName,
-                stage: 'convert',
-            });
-        },
+export const convertPreparedImagesToPdf = ({
+    images,
+    ...rest
+}: ConvertPreparedImagesOptions): Promise<ImageToPdfResult> =>
+    convertImageSourcesToPdf({
+        ...rest,
+        sources: images.map(({ name, rotation, onEmbedErrorFallback, ...page }) => ({
+            name,
+            rotation,
+            prepare: async () => ({ pages: onePage(page), fallback: onEmbedErrorFallback }),
+        })),
     });
 
-    return {
-        outputs: converted.outputs,
-        warnings: [...warnings, ...converted.warnings],
-    };
-};
+export interface ConvertImageFilesOptions extends Omit<ConvertImageSourcesOptions, 'sources'> {
+    files: ImageFileMeta[];
+}
+
+export const convertImageFilesToPdf = ({
+    files,
+    ...rest
+}: ConvertImageFilesOptions): Promise<ImageToPdfResult> =>
+    convertImageSourcesToPdf({
+        ...rest,
+        sources: files.map((item) => ({
+            name: item.name,
+            rotation: item.rotation,
+            prepare: () => prepareImageFileForPdf(item.file),
+        })),
+    });

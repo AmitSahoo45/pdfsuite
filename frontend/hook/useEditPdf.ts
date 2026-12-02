@@ -76,12 +76,12 @@ export function useEditPdf({ pdfFile, setIsLoading, onInvalidDocument }: UseEdit
     const [progressPercent, setProgressPercent] = useState(0);
     const [progressLabel, setProgressLabel] = useState('Idle');
 
+    // Resolve against the ref synchronously so overlaysRef is always the latest value, even
+    // before React renders (a lazily-run updater left it stale between setState and render).
     const setOverlays = useCallback((next: OverlayObject[] | ((prev: OverlayObject[]) => OverlayObject[])) => {
-        setOverlaysState((prev) => {
-            const resolved = typeof next === 'function' ? next(prev) : next;
-            overlaysRef.current = resolved;
-            return resolved;
-        });
+        const resolved = typeof next === 'function' ? next(overlaysRef.current) : next;
+        overlaysRef.current = resolved;
+        setOverlaysState(resolved);
     }, []);
 
     const resetEditor = useCallback(() => {
@@ -108,9 +108,10 @@ export function useEditPdf({ pdfFile, setIsLoading, onInvalidDocument }: UseEdit
         warnedPageCountRef.current = false;
     }, [clearResult, imageUrls]);
 
+    // A flattened PDF no longer matches once overlays change (edit, undo, redo).
     useEffect(() => {
-        overlaysRef.current = overlays;
-    }, [overlays]);
+        clearResult();
+    }, [clearResult, overlays]);
 
     useEffect(() => {
         imageUrlsRef.current = imageUrls;
@@ -203,8 +204,10 @@ export function useEditPdf({ pdfFile, setIsLoading, onInvalidDocument }: UseEdit
         };
     }, []);
 
+    // Snapshot now: inside a lazily-run updater overlaysRef would already hold the post-change list.
     const captureHistory = useCallback(() => {
-        setUndoStack((stack) => pushUndo(stack, cloneOverlays(overlaysRef.current)));
+        const snapshot = cloneOverlays(overlaysRef.current);
+        setUndoStack((stack) => pushUndo(stack, snapshot));
     }, []);
 
     const commitOverlays = useCallback((next: OverlayObject[]) => {
@@ -338,6 +341,7 @@ export function useEditPdf({ pdfFile, setIsLoading, onInvalidDocument }: UseEdit
         }
 
         const startedForId = pdfFile.id;
+        const startedOverlays = overlaysRef.current;
         abortControllerRef.current?.abort();
         const controller = new AbortController();
         abortControllerRef.current = controller;
@@ -364,6 +368,10 @@ export function useEditPdf({ pdfFile, setIsLoading, onInvalidDocument }: UseEdit
 
             if (abortControllerRef.current !== controller || fileIdRef.current !== startedForId)
                 return;
+            if (overlaysRef.current !== startedOverlays) {
+                toast('Edits changed while preparing the download. Click Download again.');
+                return;
+            }
 
             const blobInfo = createBlobUrlFromBytes(flattened.bytes, 'application/pdf');
             setResult({

@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { useDropzone, type FileRejection } from 'react-dropzone';
 import {
     KeyboardSensor,
-    PointerSensor,
+    MouseSensor,
     TouchSensor,
     useSensor,
     useSensors,
@@ -14,9 +14,11 @@ import {
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 
 import { revokeBlobUrl } from '@/lib/blobUrls';
-import { loadImagePreviewAndSize } from '@/lib/imagePrepare';
-import { debounce, uuid } from '@/lib/utils';
+import { loadImagePreview } from '@/lib/imagePrepare';
+import { compareFileNames } from '@/lib/imageToPdfLayout';
+import { uuid } from '@/lib/utils';
 import {
+    ACCEPTED_IMAGE_FORMATS_LABEL,
     ACCEPTED_IMAGE_TYPES,
     IMAGE_TO_PDF_MAX_FILES,
     IMAGE_TO_PDF_MAX_FILE_SIZE_MB,
@@ -27,6 +29,12 @@ export interface UseImageFilesOptions {
     maxFiles?: number;
     maxFileSizeMB?: number;
 }
+
+const summarizeNames = (names: string[]) => (
+    names.length <= 3
+        ? names.join(', ')
+        : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
+);
 
 export function useImageFiles(options?: UseImageFilesOptions) {
     const maxFiles = options?.maxFiles ?? IMAGE_TO_PDF_MAX_FILES;
@@ -41,6 +49,7 @@ export function useImageFiles(options?: UseImageFilesOptions) {
     const pendingSlotsRef = useRef(0);
     const sortingOrderRef = useRef<boolean | null>(null);
     const unmountedRef = useRef(false);
+    const isLoadingRef = useRef(false);
 
     useEffect(() => {
         imageFilesRef.current = imageFiles;
@@ -49,6 +58,10 @@ export function useImageFiles(options?: UseImageFilesOptions) {
     useEffect(() => {
         sortingOrderRef.current = sortingOrder;
     }, [sortingOrder]);
+
+    useEffect(() => {
+        isLoadingRef.current = isLoading;
+    }, [isLoading]);
 
     useEffect(() => {
         unmountedRef.current = false;
@@ -61,12 +74,13 @@ export function useImageFiles(options?: UseImageFilesOptions) {
         };
     }, []);
 
+    // Mouse + delayed touch (instead of PointerSensor) so a swipe on the card grid scrolls the page.
     const sensors = useSensors(
-        useSensor(PointerSensor, {
+        useSensor(MouseSensor, {
             activationConstraint: { distance: 5 },
         }),
         useSensor(TouchSensor, {
-            activationConstraint: { delay: 150, tolerance: 5 },
+            activationConstraint: { delay: 200, tolerance: 8 },
         }),
         useSensor(KeyboardSensor, {
             coordinateGetter: sortableKeyboardCoordinates,
@@ -108,13 +122,10 @@ export function useImageFiles(options?: UseImageFilesOptions) {
             let incomingFiles = files;
             if (incomingFiles.length > availableSlots) {
                 toast.error(
-                    `You can only add ${maxFiles} images in total. Please remove some images first.`
+                    `Only ${availableSlots} more image${availableSlots === 1 ? '' : 's'} can be added (maximum ${maxFiles}). The rest were skipped.`
                 );
                 incomingFiles = incomingFiles.slice(0, availableSlots);
             }
-
-            if (incomingFiles.length === 0)
-                return;
 
             pendingSlotsRef.current += incomingFiles.length;
             setIsGeneratingPreviews(true);
@@ -124,7 +135,7 @@ export function useImageFiles(options?: UseImageFilesOptions) {
 
                 for (const file of incomingFiles) {
                     try {
-                        const loaded = await loadImagePreviewAndSize(file);
+                        const loaded = await loadImagePreview(file);
                         if (unmountedRef.current) {
                             revokeBlobUrl(loaded.previewUrl);
                             continue;
@@ -135,12 +146,12 @@ export function useImageFiles(options?: UseImageFilesOptions) {
                             file,
                             name: file.name,
                             size: file.size,
-                            pages: 1,
+                            pages: loaded.pages,
                             rotation: 0,
                             previewImageUrl: loaded.previewUrl,
                             width: loaded.width,
                             height: loaded.height,
-                            mimeType: file.type || 'image/*',
+                            mimeType: loaded.mimeType,
                         });
                     } catch (error) {
                         toast.error(
@@ -181,49 +192,60 @@ export function useImageFiles(options?: UseImageFilesOptions) {
         [maxFiles]
     );
 
+    const onDrop = useCallback((acceptedFiles: File[]) => {
+        if (isLoadingRef.current) {
+            toast.error('Please wait for the conversion to finish before adding images.');
+            return;
+        }
+        void addFiles(acceptedFiles);
+    }, [addFiles]);
+
+    // One toast per error kind instead of one per file.
     const onDropRejected = useCallback(
         (fileRejections: FileRejection[]) => {
+            if (isLoadingRef.current)
+                return;
+
+            const namesByCode = new Map<string, string[]>();
             fileRejections.forEach(({ file, errors }) => {
-                errors.forEach(({ code, message }) => {
-                    let userMessage = message;
-                    if (code === 'file-too-large')
-                        userMessage = `${file.name} is too large. Maximum size is ${maxFileSizeMB}MB.`;
-                    else if (code === 'too-many-files')
-                        userMessage = `Cannot add ${file.name}. Maximum number of images (${maxFiles}) reached.`;
-                    else if (code === 'file-invalid-type')
-                        userMessage = `${file.name} is not a supported image (JPG, PNG, WebP, GIF, BMP, AVIF).`;
-                    toast.error(userMessage);
-                });
+                const code = errors[0]?.code ?? 'unknown';
+                namesByCode.set(code, [...(namesByCode.get(code) ?? []), file.name]);
+            });
+
+            namesByCode.forEach((names, code) => {
+                const list = summarizeNames(names);
+                if (code === 'file-too-large')
+                    toast.error(`${list}: too large. Maximum size is ${maxFileSizeMB}MB per image.`);
+                else if (code === 'file-invalid-type')
+                    toast.error(`${list}: not a supported image (${ACCEPTED_IMAGE_FORMATS_LABEL}).`);
+                else
+                    toast.error(`${list}: could not be added.`);
             });
         },
-        [maxFiles, maxFileSizeMB]
+        [maxFileSizeMB]
     );
 
+    // Kept enabled while busy (drops are ignored in onDrop): a disabled dropzone lets the
+    // browser open a dropped file in the tab, which would discard the whole queue.
     const dropzone = useDropzone({
-        onDrop: addFiles,
+        onDrop,
         accept: ACCEPTED_IMAGE_TYPES,
         multiple: true,
-        maxFiles,
         maxSize: maxFileSizeMB * 1024 * 1024,
         onDropRejected,
         noClick: true,
         noKeyboard: true,
-        disabled: isLoading || isGeneratingPreviews,
     });
 
-    const handleRotate = useMemo(
-        () =>
-            debounce((id: string) => {
-                setImageFiles((prev) =>
-                    prev.map((file) =>
-                        file.id === id
-                            ? { ...file, rotation: (file.rotation + 90) % 360 }
-                            : file
-                    )
-                );
-            }, 150),
-        []
-    );
+    const handleRotate = useCallback((id: string) => {
+        setImageFiles((prev) =>
+            prev.map((file) =>
+                file.id === id
+                    ? { ...file, rotation: (file.rotation + 90) % 360 }
+                    : file
+            )
+        );
+    }, []);
 
     const handleRemoveFile = useCallback((id: string) => {
         setImageFiles((prev) => {
@@ -246,22 +268,18 @@ export function useImageFiles(options?: UseImageFilesOptions) {
         setSortingOrder(null);
     }, []);
 
-    const handleSortByName = useMemo(
-        () =>
-            debounce(() => {
-                const nextOrder = !sortingOrderRef.current;
-                sortingOrderRef.current = nextOrder;
-                setSortingOrder(nextOrder);
-                setImageFiles((prev) =>
-                    [...prev].sort((a, b) =>
-                        nextOrder
-                            ? a.name.localeCompare(b.name)
-                            : b.name.localeCompare(a.name)
-                    )
-                );
-            }, 200),
-        []
-    );
+    const handleSortByName = useCallback(() => {
+        const nextOrder = !sortingOrderRef.current;
+        sortingOrderRef.current = nextOrder;
+        setSortingOrder(nextOrder);
+        setImageFiles((prev) =>
+            [...prev].sort((a, b) =>
+                nextOrder
+                    ? compareFileNames(a.name, b.name)
+                    : compareFileNames(b.name, a.name)
+            )
+        );
+    }, []);
 
     return {
         imageFiles,

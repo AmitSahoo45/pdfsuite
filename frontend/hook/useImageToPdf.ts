@@ -15,19 +15,20 @@ import { useManagedToolResult } from '@/hook/useManagedToolResult';
 import { createBlobUrlFromBytes } from '@/lib/blobUrls';
 import { buildImagePdfFilename, dedupeFilenames } from '@/lib/imageToPdfLayout';
 import { summarizeToolResult } from '@/lib/toolSummary';
-import { convertImageFilesToPdf } from '@/service/imageToPdfService';
+import { convertImageFilesToPdf, MERGED_PDF_FILENAME } from '@/service/imageToPdfService';
 import { isAbortError } from '@/service/processing';
 import {
     createZipBlob,
     estimateZipSizeBytes,
     ZIP_MEMORY_WARNING_THRESHOLD_BYTES,
 } from '@/service/zipService';
-import type {
-    ImageFileMeta,
-    ImageFitMode,
-    ImagePageMargin,
-    ImagePageOrientation,
-    ImagePageSize,
+import {
+    DEFAULT_IMAGE_TO_PDF_OPTIONS,
+    type ImageFileMeta,
+    type ImageFitMode,
+    type ImagePageMargin,
+    type ImagePageOrientation,
+    type ImagePageSize,
 } from '@/types/imageToPdf';
 import type { ToolSummary } from '@/types/toolResult';
 
@@ -37,14 +38,22 @@ interface UseImageToPdfOptions {
 }
 
 const MAX_PLANNED_SUMMARY_NAMES = 12;
+const ZIP_FILENAME = 'images_to_pdf.zip';
+const TOOL_LABEL = 'JPG to PDF';
+
+const buildModeLabel = (imageCount: number, merge: boolean) => {
+    if (imageCount < 2)
+        return TOOL_LABEL;
+    return merge ? `${TOOL_LABEL} (Merged)` : `${TOOL_LABEL} (Separate)`;
+};
 
 export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions) {
     const { result, setResult, clearResult } = useManagedToolResult();
-    const [pageSize, setPageSize] = useState<ImagePageSize>('a4');
-    const [orientation, setOrientation] = useState<ImagePageOrientation>('auto');
-    const [margin, setMargin] = useState<ImagePageMargin>('small');
-    const [fitMode, setFitMode] = useState<ImageFitMode>('contain');
-    const [mergeIntoSinglePdf, setMergeIntoSinglePdf] = useState(true);
+    const [pageSize, setPageSize] = useState<ImagePageSize>(DEFAULT_IMAGE_TO_PDF_OPTIONS.pageSize);
+    const [orientation, setOrientation] = useState<ImagePageOrientation>(DEFAULT_IMAGE_TO_PDF_OPTIONS.orientation);
+    const [margin, setMargin] = useState<ImagePageMargin>(DEFAULT_IMAGE_TO_PDF_OPTIONS.margin);
+    const [fitMode, setFitMode] = useState<ImageFitMode>(DEFAULT_IMAGE_TO_PDF_OPTIONS.fitMode);
+    const [mergeIntoSinglePdf, setMergeIntoSinglePdf] = useState(DEFAULT_IMAGE_TO_PDF_OPTIONS.mergeIntoSinglePdf);
     const [progressPercent, setProgressPercent] = useState(0);
     const [progressLabel, setProgressLabel] = useState('Idle');
 
@@ -54,7 +63,10 @@ export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions
         abortControllerRef.current?.abort();
     }, []);
 
+    // Any change to images, order, rotation or options makes a finished or running
+    // conversion stale: drop the result and stop a run so an outdated PDF is never offered.
     useEffect(() => {
+        abortControllerRef.current?.abort();
         clearResult();
     }, [
         clearResult,
@@ -88,9 +100,7 @@ export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions
         setProgressLabel('Preparing images...');
         clearResult();
 
-        const modeLabel = mergeIntoSinglePdf
-            ? 'Image to PDF (Merged)'
-            : 'Image to PDF (Separate)';
+        const modeLabel = buildModeLabel(imageFiles.length, mergeIntoSinglePdf);
 
         try {
             const converted = await convertImageFilesToPdf({
@@ -106,27 +116,16 @@ export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions
                 onProgress: ({ completed, total, currentFileName, stage }) => {
                     if (abortControllerRef.current !== controller)
                         return;
-                    const nextProgress = total > 0
-                        ? Math.min(100, Math.round((completed / total) * 100))
-                        : 0;
-                    setProgressPercent(nextProgress);
-                    if (stage === 'prepare') {
-                        setProgressLabel(
-                            currentFileName
-                                ? `Preparing ${currentFileName}`
-                                : 'Preparing images...'
-                        );
-                    } else {
-                        setProgressLabel(
-                            currentFileName
-                                ? `Converting ${currentFileName}`
-                                : 'Building PDF...'
-                        );
-                    }
+                    setProgressPercent(total > 0 ? Math.min(99, Math.round((completed / total) * 100)) : 0);
+                    if (stage === 'save')
+                        setProgressLabel('Saving PDF...');
+                    else
+                        setProgressLabel(`Converting ${currentFileName ?? 'image'} (${completed + 1}/${total})`);
                 },
             });
 
-            if (abortControllerRef.current !== controller)
+            // Inputs changed (or the user cancelled) while converting: never publish a stale PDF.
+            if (controller.signal.aborted || abortControllerRef.current !== controller)
                 return;
 
             converted.warnings.forEach((warning) => {
@@ -172,7 +171,7 @@ export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions
                     files,
                     zipFile: {
                         url: zipUrl,
-                        filename: 'images_to_pdf.zip',
+                        filename: ZIP_FILENAME,
                         mimeType: 'application/zip',
                         sizeBytes: zipBlob.size,
                     },
@@ -219,25 +218,25 @@ export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions
         if (imageFiles.length === 0)
             return null;
 
-        const modeLabel = mergeIntoSinglePdf
-            ? 'Image to PDF (Merged)'
-            : 'Image to PDF (Separate)';
+        const merge = mergeIntoSinglePdf || imageFiles.length < 2;
+        const modeLabel = buildModeLabel(imageFiles.length, mergeIntoSinglePdf);
         const estimatedSize = imageFiles.reduce((sum, file) => sum + file.size, 0);
+        const note = 'Estimated size is based on source images and may differ in PDF output.';
 
-        if (mergeIntoSinglePdf) {
-            const outputName = imageFiles.length === 1
-                ? buildImagePdfFilename(imageFiles[0].name)
-                : 'images_to_pdf.pdf';
-
+        if (merge) {
             return {
                 phase: 'planned',
                 modeLabel,
                 outputCount: 1,
-                outputNames: [outputName],
+                outputNames: [
+                    imageFiles.length === 1
+                        ? buildImagePdfFilename(imageFiles[0].name)
+                        : MERGED_PDF_FILENAME,
+                ],
                 totalSizeBytes: estimatedSize,
                 isEstimatedSize: true,
                 zipAvailable: false,
-                note: 'Estimated size is based on source images and may differ in PDF output.',
+                note,
             };
         }
 
@@ -248,7 +247,6 @@ export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions
         const hiddenOutputNameCount = allNames.length > MAX_PLANNED_SUMMARY_NAMES
             ? allNames.length - MAX_PLANNED_SUMMARY_NAMES
             : undefined;
-        const zipAvailable = imageFiles.length > 1;
 
         return {
             phase: 'planned',
@@ -258,9 +256,9 @@ export function useImageToPdf({ imageFiles, setIsLoading }: UseImageToPdfOptions
             hiddenOutputNameCount,
             totalSizeBytes: estimatedSize,
             isEstimatedSize: true,
-            zipAvailable,
-            zipName: zipAvailable ? 'images_to_pdf.zip' : undefined,
-            note: 'Estimated size is based on source images and may differ in PDF output.',
+            zipAvailable: true,
+            zipName: ZIP_FILENAME,
+            note,
         };
     }, [imageFiles, mergeIntoSinglePdf, result]);
 

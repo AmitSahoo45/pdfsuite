@@ -52,6 +52,7 @@ interface PdfToolLayoutProps<TFile extends FileMeta = FileMeta> {
     selectButtonLabel?: string;
     dropHintText?: string;
     acceptedFormatsHint?: string;
+    allowGridTouchScroll?: boolean;
 }
 
 function PdfToolLayout<TFile extends FileMeta = FileMeta>({
@@ -83,6 +84,7 @@ function PdfToolLayout<TFile extends FileMeta = FileMeta>({
     selectButtonLabel,
     dropHintText,
     acceptedFormatsHint,
+    allowGridTouchScroll,
 }: PdfToolLayoutProps<TFile>) {
     const { getRootProps, getInputProps, open, isDragActive } = dropzone;
     const hasFiles = files.length > 0;
@@ -132,6 +134,7 @@ function PdfToolLayout<TFile extends FileMeta = FileMeta>({
                         topPanel={summary ? <ResultSummaryPanel summary={summary} isProcessing={isProcessing} /> : null}
                         sidebar={sidebar}
                         fileCardRenderer={fileCardRenderer}
+                        allowGridTouchScroll={allowGridTouchScroll}
                     />
 
                     <BottomActionBar
