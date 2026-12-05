@@ -1,5 +1,6 @@
 import { degrees, PDFDocument } from 'pdf-lib';
 
+import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { isAbortError, throwIfAborted } from '@/service/processing';
 import type { ToolProcessingProgress } from '@/types/toolProcessing';
 
@@ -44,7 +45,7 @@ export const mergePdfFiles = async ({
             const pdfBytes = await fileMeta.file.arrayBuffer();
             throwIfAborted(signal);
 
-            const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+            const doc = await loadUnprotectedPdf(pdfBytes);
             const indices = doc.getPageIndices();
             if (indices.length === 0) {
                 warnings.push({

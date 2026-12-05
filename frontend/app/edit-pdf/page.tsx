@@ -16,6 +16,7 @@ const EditPDF = () => {
         maxFiles: EDIT_MAX_FILES,
         maxFileSizeMB: EDIT_MAX_FILE_SIZE_MB,
         multiple: false,
+        rejectProtected: true,
     });
 
     const clearFiles = pdf.handleClearFiles;

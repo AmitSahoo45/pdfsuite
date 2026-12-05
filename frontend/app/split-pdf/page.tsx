@@ -8,7 +8,7 @@ import { usePdfFiles } from '@/hook/usePdfFiles';
 import PdfToolLayout from '@/components/layout/PdfToolLayout';
 
 const SplitPDF = () => {
-    const pdf = usePdfFiles();
+    const pdf = usePdfFiles({ rejectProtected: true });
     const split = useSplitPdf({
         pdfFiles: pdf.pdfFiles,
         setIsLoading: pdf.setIsLoading,

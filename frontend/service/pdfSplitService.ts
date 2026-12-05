@@ -1,5 +1,6 @@
 import { degrees, PDFDocument } from 'pdf-lib';
 
+import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import {
     buildFixedPageGroups,
     expandRangesToPageIndices,
@@ -92,7 +93,7 @@ export const splitPdfFiles = async ({
             const sourceBytes = await fileMeta.file.arrayBuffer();
             throwIfAborted(signal);
 
-            const sourceDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+            const sourceDoc = await loadUnprotectedPdf(sourceBytes);
             const pageCount = sourceDoc.getPageCount();
             const baseName = getPdfBaseName(fileMeta.name);
             const outputPrefix = files.length > 1

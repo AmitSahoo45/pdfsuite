@@ -1,3 +1,4 @@
+import { ProtectedPdfError } from '@/lib/pdfEncryption';
 import { PDFJS_WORKER_SRC } from '@/lib/pdfjsWorker';
 import type { PageLayout } from '@/types/editOverlay';
 
@@ -30,6 +31,15 @@ const toViewBox = (view: unknown): [number, number, number, number] => {
     ];
 };
 
+const isEncrypted = async (pdf: PdfDocument): Promise<boolean> => {
+    try {
+        const { info } = await pdf.getMetadata();
+        return Boolean((info as { EncryptFilterName?: string | null } | null)?.EncryptFilterName);
+    } catch {
+        return false;
+    }
+};
+
 const isRenderCancelled = (error: unknown, signal?: AbortSignal): boolean => {
     if (signal?.aborted)
         return true;
@@ -49,14 +59,30 @@ export class PdfPageRenderer {
         const copy = new Uint8Array(data.byteLength);
         copy.set(data);
 
-        const loaded = await pdfjs.getDocument({
-            data: copy,
-            useSystemFonts: true,
-        }).promise;
+        let loaded: PdfDocument;
+        try {
+            loaded = await pdfjs.getDocument({
+                data: copy,
+                useSystemFonts: true,
+            }).promise;
+        } catch (error) {
+            // pdf.js asks for a password when the file has an open password.
+            if (error instanceof Error && error.name === 'PasswordException')
+                throw new ProtectedPdfError();
+            throw error;
+        }
+
+        // pdf.js opens owner-restricted files by itself and renders them, but the flatten step
+        // cannot rewrite an encrypted file. This is the last check, on pdf.js' own reading.
+        const encrypted = await isEncrypted(loaded);
 
         if (this.destroyed) {
             loaded.destroy();
             throw new Error('Renderer was cancelled.');
+        }
+        if (encrypted) {
+            loaded.destroy();
+            throw new ProtectedPdfError();
         }
 
         this.document = loaded;

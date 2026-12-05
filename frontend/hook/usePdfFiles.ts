@@ -24,6 +24,8 @@ export interface UsePdfFilesOptions {
     maxFiles?: number;
     maxFileSizeMB?: number;
     multiple?: boolean;
+    /** Refuse protected (encrypted) PDFs up front. For tools that rewrite the file in the browser. */
+    rejectProtected?: boolean;
 }
 
 export type PdfDropzone = Pick<
@@ -37,6 +39,7 @@ export function usePdfFiles(options?: UsePdfFilesOptions) {
     const maxFiles = options?.maxFiles ?? MAX_FILES;
     const maxFileSizeMB = options?.maxFileSizeMB ?? MAX_FILE_SIZE_MB;
     const multiple = options?.multiple ?? true;
+    const rejectProtected = options?.rejectProtected ?? false;
 
     const [pdfFiles, setPdfFiles] = useState<Array<FileMeta>>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -116,7 +119,13 @@ export function usePdfFiles(options?: UsePdfFilesOptions) {
             setIsGeneratingPreviews(true);
 
             try {
-                const { PDFDocument } = await import('pdf-lib');
+                const [
+                    { PDFDocument },
+                    { isProtectedPdfError, loadUnprotectedPdf, protectedPdfMessage },
+                ] = await Promise.all([
+                    import('pdf-lib'),
+                    import('@/lib/pdfEncryption'),
+                ]);
                 const newMetas: FileMeta[] = [];
 
                 for (const file of incomingFiles) {
@@ -124,8 +133,14 @@ export function usePdfFiles(options?: UsePdfFilesOptions) {
                         let pdfDoc;
                         try {
                             const buffer = await file.arrayBuffer();
-                            pdfDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+                            pdfDoc = rejectProtected
+                                ? await loadUnprotectedPdf(buffer)
+                                : await PDFDocument.load(buffer, { ignoreEncryption: true });
                         } catch (err) {
+                            if (isProtectedPdfError(err)) {
+                                toast.error(protectedPdfMessage(file.name));
+                                continue;
+                            }
                             console.error(`Failed loading PDF ${file.name}:`, err);
                             toast.error(`Couldn't load ${file.name}. Is it a valid PDF?`);
                             continue;
@@ -177,7 +192,7 @@ export function usePdfFiles(options?: UsePdfFilesOptions) {
                     setIsGeneratingPreviews(false);
             }
         },
-        [maxFiles]
+        [maxFiles, rejectProtected]
     );
 
     // ── Drop rejection handler ───────────────────────────────────────────

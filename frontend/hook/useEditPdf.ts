@@ -15,6 +15,7 @@ import { useManagedToolResult } from '@/hook/useManagedToolResult';
 import type { FileMeta } from '@/hook/fileMeta';
 import { createBlobUrlFromBytes } from '@/lib/blobUrls';
 import { cloneOverlays } from '@/lib/editOverlayUtils';
+import { isProtectedPdfError, protectedPdfMessage } from '@/lib/pdfEncryption';
 import { prepareEditImage } from '@/lib/editImage';
 import {
     canRedo,
@@ -180,7 +181,9 @@ export function useEditPdf({ pdfFile, setIsLoading, onInvalidDocument }: UseEdit
                 if (cancelled)
                     return;
                 console.error('Failed to open PDF for editing:', error);
-                toast.error("Couldn't open this PDF for editing. It may be encrypted or damaged.");
+                toast.error(isProtectedPdfError(error)
+                    ? protectedPdfMessage(pdfFile.name)
+                    : "Couldn't open this PDF for editing. It may be damaged.");
                 onInvalidDocument?.();
             } finally {
                 if (!cancelled)

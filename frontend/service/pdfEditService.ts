@@ -1,9 +1,48 @@
-import * as fontkitModule from '@pdf-lib/fontkit';
-import { PDFDocument, rgb, degrees, LineCapStyle, type PDFFont, type PDFPage } from 'pdf-lib';
+import {
+    LineCapStyle,
+    PDFArray,
+    PDFHexString,
+    PDFNumber,
+    PDFOperator,
+    PDFOperatorNames,
+    beginText,
+    degrees,
+    endText,
+    popGraphicsState,
+    pushGraphicsState,
+    rgb,
+    rotateAndSkewTextRadiansAndTranslate,
+    setFillingColor,
+    setFontAndSize,
+    setGraphicsState,
+    setTextRise,
+    toRadians,
+    type Color,
+    type PDFDocument,
+    type PDFFont,
+    type PDFPage,
+    type Rotation,
+} from 'pdf-lib';
 
-import { rotateAround, viewportPointToPdfAngle, viewportRectToPdfDraw, viewportToPdf } from '@/lib/editCoords';
+import { flattenAnnotationsUnder, type PdfBox } from '@/lib/editAnnotationFlatten';
+import {
+    rotateAround,
+    viewportPointToPdfAngle,
+    viewportRectToPdfDraw,
+    viewportToPdf,
+    type Point,
+} from '@/lib/editCoords';
+import {
+    buildShowSegments,
+    shapeRun,
+    splitScriptRuns,
+    type LayoutFont,
+    type ShapedRun,
+} from '@/lib/editTextShaping';
 import { TEXT_LINE_HEIGHT, wrapTextLines } from '@/lib/editTextWrap';
 import { buildEditedFilename, hexToRgb } from '@/lib/editOverlayUtils';
+import { fontkit } from '@/lib/fontkit';
+import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { throwIfAborted } from '@/service/processing';
 import type { ToolProcessingProgress } from '@/types/toolProcessing';
 import type {
@@ -38,17 +77,35 @@ export interface FlattenEditedPdfResult {
 
 let fontCache: { regular: Uint8Array; bold: Uint8Array } | null = null;
 
-type FontkitInstance = Parameters<PDFDocument['registerFontkit']>[0];
+interface EditFont {
+    /** The font as it is embedded in the PDF. */
+    pdf: PDFFont;
+    /** The same font file, opened for shaping. */
+    layout: LayoutFont;
+}
 
-const resolveFontkit = (): FontkitInstance => {
-    const mod = fontkitModule as unknown as {
-        default?: FontkitInstance;
-        create?: unknown;
-    };
-    if (mod.default && typeof mod.default.create === 'function')
-        return mod.default;
-    return fontkitModule as unknown as FontkitInstance;
-};
+interface EditFonts {
+    regular: EditFont;
+    bold: EditFont;
+}
+
+interface TextRunOptions {
+    x: number;
+    y: number;
+    size: number;
+    font: PDFFont;
+    color: Color;
+    opacity: number;
+    rotate: Rotation;
+}
+
+interface LineRun {
+    text: string;
+    /** Width at the overlay's font size. */
+    width: number;
+    /** Set for runs that are drawn glyph by glyph. */
+    shaped: ShapedRun | null;
+}
 
 const toUint8Array = (data: Uint8Array | ArrayBuffer): Uint8Array =>
     data instanceof Uint8Array ? data : new Uint8Array(data);
@@ -75,17 +132,164 @@ const colorFromHex = (hex: string) => {
     return rgb(r, g, b);
 };
 
+const layoutLine = (line: string, font: EditFont, size: number): LineRun[] =>
+    splitScriptRuns(line).map(({ text, complex }): LineRun => {
+        if (!complex)
+            return { text, width: font.pdf.widthOfTextAtSize(text, size), shaped: null };
+
+        const shaped = shapeRun(font.layout, text);
+        return { text, width: (shaped.advance * size) / shaped.unitsPerEm, shaped };
+    });
+
+const widthOfRuns = (runs: LineRun[]): number =>
+    runs.reduce((total, run) => total + run.width, 0);
+
+/**
+ * Measures candidate lines for wrapping. Wrapping measures the line again after every word, and
+ * shaping Hindi is slow, so each word is shaped once: a line is as wide as its words plus the
+ * single spaces between them.
+ */
+const createLineMeasure = (font: EditFont, size: number) => {
+    const widths = new Map<string, number>();
+    const widthOf = (text: string): number => {
+        let width = widths.get(text);
+        if (width === undefined) {
+            width = widthOfRuns(layoutLine(text, font, size));
+            widths.set(text, width);
+        }
+        return width;
+    };
+
+    return (line: string): number => {
+        const words = line.split(' ');
+        let width = (words.length - 1) * widthOf(' ');
+        for (const word of words)
+            width += widthOf(word);
+        return width;
+    };
+};
+
+/** Draws a shaped run glyph by glyph, at the positions the font's shaping rules ask for. */
+const drawShapedRun = (page: PDFPage, text: string, shaped: ShapedRun, options: TextRunOptions) => {
+    // Encoding also adds the glyphs to the embedded font. It shapes the text the same way, so
+    // there is one 4-digit code per shaped glyph.
+    const encoded = options.font.encodeText(text).asString();
+    if (encoded.length !== shaped.glyphs.length * 4) {
+        page.drawText(text, options);
+        return;
+    }
+    const codes = shaped.glyphs.map((_, index) => encoded.slice(index * 4, (index * 4) + 4));
+
+    const { context } = page.doc;
+    const showOperators: PDFOperator[] = [];
+    let rise = 0;
+    for (const segment of buildShowSegments(codes, shaped)) {
+        if (segment.rise !== rise) {
+            rise = segment.rise;
+            showOperators.push(setTextRise((rise * options.size) / shaped.unitsPerEm));
+        }
+        const items = PDFArray.withContext(context);
+        for (const item of segment.items)
+            items.push(typeof item === 'number' ? PDFNumber.of(item) : PDFHexString.of(item));
+        showOperators.push(PDFOperator.of(PDFOperatorNames.ShowTextAdjusted, [items]));
+    }
+
+    // The same wrapper pdf-lib's drawText puts around its text.
+    const fontKey = page.node.newFontDictionary(options.font.name, options.font.ref);
+    const graphicsState = page.node.newExtGState(
+        'GS',
+        context.obj({ Type: 'ExtGState', ca: options.opacity })
+    );
+    page.pushOperators(
+        pushGraphicsState(),
+        setGraphicsState(graphicsState),
+        beginText(),
+        setFillingColor(options.color),
+        setFontAndSize(fontKey, options.size),
+        rotateAndSkewTextRadiansAndTranslate(toRadians(options.rotate), 0, 0, options.x, options.y),
+        ...showOperators,
+        endText(),
+        popGraphicsState(),
+    );
+};
+
+const fontFor = (fonts: EditFonts | null, overlay: TextOverlay): EditFont => {
+    if (!fonts)
+        throw new Error('Edit fonts are required to flatten text.');
+    return overlay.bold ? fonts.bold : fonts.regular;
+};
+
+const wrapTextOverlay = (overlay: TextOverlay, font: EditFont): string[] =>
+    wrapTextLines(
+        overlay.content || '',
+        createLineMeasure(font, overlay.fontSize),
+        Math.max(8, overlay.width)
+    );
+
+/**
+ * The part of the page an overlay paints over, in PDF user space. `textLineCount` is the number
+ * of lines a text overlay wraps onto.
+ */
+const overlayArea = (layout: PageLayout, overlay: OverlayObject, textLineCount: number): PdfBox | null => {
+    const toPdfBox = (corners: Point[]): PdfBox => {
+        const points = corners.map((corner) => viewportToPdf(layout, corner.x, corner.y));
+        const xs = points.map((point) => point.x);
+        const ys = points.map((point) => point.y);
+        return { left: Math.min(...xs), bottom: Math.min(...ys), right: Math.max(...xs), top: Math.max(...ys) };
+    };
+    const cornersOf = (left: number, top: number, right: number, bottom: number): Point[] => [
+        { x: left, y: top },
+        { x: right, y: top },
+        { x: left, y: bottom },
+        { x: right, y: bottom },
+    ];
+
+    if (overlay.kind === 'line' || overlay.kind === 'arrow' || overlay.kind === 'ink') {
+        const points = overlay.kind === 'ink'
+            ? overlay.points
+            : [{ x: overlay.x1, y: overlay.y1 }, { x: overlay.x2, y: overlay.y2 }];
+        if (points.length < 2)
+            return null;
+        // Strokes are as wide as the pen; arrow heads reach back from the tip.
+        const reach = (overlay.strokeWidth / 2) + (overlay.kind === 'arrow' ? Math.max(10, overlay.strokeWidth * 4) : 0);
+        const xs = points.map((point) => point.x);
+        const ys = points.map((point) => point.y);
+        return toPdfBox(cornersOf(
+            Math.min(...xs) - reach,
+            Math.min(...ys) - reach,
+            Math.max(...xs) + reach,
+            Math.max(...ys) + reach
+        ));
+    }
+
+    const center = { x: overlay.x + overlay.width / 2, y: overlay.y + overlay.height / 2 };
+    let top = overlay.y;
+    let bottom = overlay.y + overlay.height;
+    let reach = 0;
+    if (overlay.kind === 'text') {
+        // Text can run past the bottom of its box, and marks above the first line reach a little
+        // above its top.
+        top -= overlay.fontSize * 0.25;
+        bottom = Math.max(
+            bottom,
+            overlay.y + (overlay.fontSize * 1.5) + ((textLineCount - 1) * overlay.fontSize * TEXT_LINE_HEIGHT)
+        );
+    } else if (overlay.kind === 'rect' || overlay.kind === 'ellipse') {
+        reach = overlay.strokeWidth / 2;
+    }
+
+    const corners = cornersOf(overlay.x - reach, top - reach, overlay.x + overlay.width + reach, bottom + reach)
+        .map((corner) => rotateAround(corner, center, overlay.rotation));
+    return toPdfBox(corners);
+};
+
 const drawTextOverlay = (
     page: PDFPage,
     overlay: TextOverlay,
     layout: PageLayout,
-    font: PDFFont
+    font: EditFont,
+    lines: string[]
 ) => {
-    const lines = wrapTextLines(
-        overlay.content || '',
-        (value) => font.widthOfTextAtSize(value, overlay.fontSize),
-        Math.max(8, overlay.width)
-    );
     const lineHeight = overlay.fontSize * TEXT_LINE_HEIGHT;
     const center = {
         x: overlay.x + overlay.width / 2,
@@ -93,7 +297,8 @@ const drawTextOverlay = (
     };
 
     lines.forEach((line, index) => {
-        const lineWidth = font.widthOfTextAtSize(line, overlay.fontSize);
+        const runs = layoutLine(line, font, overlay.fontSize);
+        const lineWidth = widthOfRuns(runs);
         let x = overlay.x;
         if (overlay.align === 'center')
             x = overlay.x + ((overlay.width - lineWidth) / 2);
@@ -103,15 +308,26 @@ const drawTextOverlay = (
         const y = overlay.y + overlay.fontSize + (index * lineHeight);
         const origin = rotateAround({ x, y }, center, overlay.rotation);
         const mapped = viewportPointToPdfAngle(layout, origin, overlay.rotation);
-        page.drawText(line, {
-            x: mapped.point.x,
-            y: mapped.point.y,
-            size: overlay.fontSize,
-            font,
-            color: colorFromHex(overlay.color),
-            opacity: overlay.opacity,
-            rotate: degrees(mapped.rotateDeg),
-        });
+        const baseline = toRadians(degrees(mapped.rotateDeg));
+
+        // Runs follow each other along the baseline.
+        let offset = 0;
+        for (const run of runs) {
+            const options: TextRunOptions = {
+                x: mapped.point.x + (Math.cos(baseline) * offset),
+                y: mapped.point.y + (Math.sin(baseline) * offset),
+                size: overlay.fontSize,
+                font: font.pdf,
+                color: colorFromHex(overlay.color),
+                opacity: overlay.opacity,
+                rotate: degrees(mapped.rotateDeg),
+            };
+            if (run.shaped)
+                drawShapedRun(page, run.text, run.shaped, options);
+            else
+                page.drawText(run.text, options);
+            offset += run.width;
+        }
     });
 };
 
@@ -119,14 +335,13 @@ const drawOverlay = async (
     page: PDFPage,
     overlay: OverlayObject,
     layout: PageLayout,
-    fonts: { regular: PDFFont; bold: PDFFont } | null,
+    fonts: EditFonts | null,
     images: Record<string, EditImageBytes>,
-    pdfDoc: PDFDocument
+    pdfDoc: PDFDocument,
+    textLines: string[]
 ) => {
     if (overlay.kind === 'text') {
-        if (!fonts)
-            throw new Error('Edit fonts are required to flatten text.');
-        drawTextOverlay(page, overlay, layout, overlay.bold ? fonts.bold : fonts.regular);
+        drawTextOverlay(page, overlay, layout, fontFor(fonts, overlay), textLines);
         return;
     }
 
@@ -283,17 +498,23 @@ export const flattenEditedPdf = async ({
 
     const copy = new Uint8Array(sourceBytes.byteLength);
     copy.set(sourceBytes);
-    const pdfDoc = await PDFDocument.load(copy, { ignoreEncryption: true });
+    const pdfDoc = await loadUnprotectedPdf(copy);
     throwIfAborted(signal);
 
     const hasText = overlays.some((overlay) => overlay.kind === 'text');
-    let embeddedFonts: { regular: PDFFont; bold: PDFFont } | null = null;
+    let embeddedFonts: EditFonts | null = null;
     if (hasText) {
         const fontBytes = fonts ?? await loadEditFonts();
-        pdfDoc.registerFontkit(resolveFontkit());
+        pdfDoc.registerFontkit(fontkit);
         embeddedFonts = {
-            regular: await pdfDoc.embedFont(fontBytes.regular, { subset: true }),
-            bold: await pdfDoc.embedFont(fontBytes.bold, { subset: true }),
+            regular: {
+                pdf: await pdfDoc.embedFont(fontBytes.regular, { subset: true }),
+                layout: fontkit.create(fontBytes.regular),
+            },
+            bold: {
+                pdf: await pdfDoc.embedFont(fontBytes.bold, { subset: true }),
+                layout: fontkit.create(fontBytes.bold),
+            },
         };
     }
 
@@ -308,12 +529,27 @@ export const flattenEditedPdf = async ({
 
     for (let index = 0; index < pages.length; index++) {
         throwIfAborted(signal);
+        const page = pages[index];
         const pageOverlays = byPage.get(index) ?? [];
         const layout = pageLayouts[index];
         if (layout && pageOverlays.length > 0) {
+            const textLines = new Map<OverlayObject, string[]>();
+            for (const overlay of pageOverlays) {
+                if (overlay.kind === 'text')
+                    textLines.set(overlay, wrapTextOverlay(overlay, fontFor(embeddedFonts, overlay)));
+            }
+
+            // Viewers draw annotations (form fields, stamps, comments) above the page content. The
+            // annotations the edits cover become page content first, so the edits stay on top of
+            // them, as the editor shows.
+            const areas = pageOverlays
+                .map((overlay) => overlayArea(layout, overlay, textLines.get(overlay)?.length ?? 1))
+                .filter((area): area is PdfBox => area !== null);
+            flattenAnnotationsUnder(pdfDoc, page, areas);
+
             for (const overlay of pageOverlays) {
                 throwIfAborted(signal);
-                await drawOverlay(pages[index], overlay, layout, embeddedFonts, images, pdfDoc);
+                await drawOverlay(page, overlay, layout, embeddedFonts, images, pdfDoc, textLines.get(overlay) ?? []);
             }
         }
 

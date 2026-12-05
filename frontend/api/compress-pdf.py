@@ -45,6 +45,11 @@ MIN_RECOMPRESS_IMAGE_BYTES = 2048
 MIN_RECOMPRESS_IMAGE_EDGE = 48
 MAX_DECODE_PIXELS = 40 * 1000 * 1000
 MAX_DECODE_EDGE = 20000
+DEVICE_COLOR_COMPONENTS = {"/DeviceGray": 1, "/DeviceRGB": 3, "/DeviceCMYK": 4}
+CAL_COLOR_COMPONENTS = {"/CalGray": 1, "/CalRGB": 3}
+IMAGE_MODE_BY_COMPONENTS = {1: "L", 3: "RGB", 4: "CMYK"}
+DEFAULT_DCT_COLOR_TRANSFORM = {3: 1, 4: 0}
+PIL_FORMATS_BY_CODEC = {"dct": ("JPEG", "MPO"), "jpx": ("JPEG2000",), "samples": (None,)}
 MIN_VALID_PDF_BYTES = 5
 MAX_SOURCE_URL_CHARS = 4096
 MAX_SOURCE_URL_QUERY_CHARS = 2048
@@ -794,10 +799,6 @@ def stream_filter_names(stream_obj: pikepdf.Stream) -> list[str]:
     return [str(filters)]
 
 
-def stream_has_dct_filter(stream_obj: pikepdf.Stream) -> bool:
-    return any("DCTDecode" in name for name in stream_filter_names(stream_obj))
-
-
 def stream_has_explicit_mask(stream_obj: pikepdf.Stream) -> bool:
     try:
         mask = stream_obj.get("/Mask")
@@ -820,16 +821,6 @@ def parse_decode_values(decode: Any) -> list[float] | None:
     return values
 
 
-def decode_component_count(mode: str) -> int | None:
-    if mode == "L":
-        return 1
-    if mode == "RGB":
-        return 3
-    if mode == "CMYK":
-        return 4
-    return None
-
-
 def is_default_decode(values: list[float], component_count: int) -> bool:
     pairs = list(zip(values[0::2], values[1::2]))[:component_count]
     if len(pairs) < component_count:
@@ -837,36 +828,154 @@ def is_default_decode(values: list[float], component_count: int) -> bool:
     return all(abs(low - 0.0) < 1e-6 and abs(high - 1.0) < 1e-6 for low, high in pairs)
 
 
-def apply_pdf_decode(img: Any, decode: Any) -> Any | None:
-    values = parse_decode_values(decode)
-    if values is None:
-        return img
-    component_count = decode_component_count(img.mode)
-    if component_count is None:
-        return None
-    if len(values) < component_count * 2:
-        return None
-    values = values[: component_count * 2]
-    if is_default_decode(values, component_count):
-        return img
-
-    def make_lut(low: float, high: float) -> list[int]:
-        scale = high - low
-        return [
-            max(0, min(255, int(round((low * 255.0) + (index * scale)))))
-            for index in range(256)
-        ]
-
-    lut: list[int] = []
-    for index in range(component_count):
-        lut.extend(make_lut(values[index * 2], values[index * 2 + 1]))
+def stream_decode_parms(stream_obj: pikepdf.Stream) -> list[Any]:
     try:
-        return img.point(lut)
+        parms = stream_obj.get("/DecodeParms")
+    except Exception:
+        return []
+    if parms is None:
+        return []
+    if isinstance(parms, pikepdf.Array):
+        return list(parms)
+    return [parms]
+
+
+def image_codec(stream_obj: pikepdf.Stream) -> str | None:
+    names = stream_filter_names(stream_obj)
+    if any(name in ("/DCTDecode", "/JPXDecode") for name in names[:-1]):
+        return None
+    last = names[-1] if names else ""
+    if last == "/DCTDecode":
+        return "dct"
+    if last == "/JPXDecode":
+        return "jpx"
+    return "samples"
+
+
+def dct_color_transform_ok(stream_obj: pikepdf.Stream, component_count: int) -> bool:
+    # An explicit non-default /ColorTransform changes what the samples mean to a
+    # PDF viewer but not what Pillow decodes, so such images are left alone.
+    default = DEFAULT_DCT_COLOR_TRANSFORM.get(component_count)
+    if default is None:
+        return True
+    for parms in stream_decode_parms(stream_obj):
+        if not isinstance(parms, pikepdf.Dictionary):
+            continue
+        try:
+            transform = parms.get("/ColorTransform")
+            if transform is not None and int(transform) != default:
+                return False
+        except Exception:
+            return False
+    return True
+
+
+def icc_profile_stream(color_space: Any) -> pikepdf.Stream | None:
+    if not isinstance(color_space, pikepdf.Array) or len(color_space) != 2:
+        return None
+    if color_space[0] != pikepdf.Name.ICCBased:
+        return None
+    profile = color_space[1]
+    return profile if isinstance(profile, pikepdf.Stream) else None
+
+
+def base_color_components(color_space: Any) -> int | None:
+    if isinstance(color_space, pikepdf.Name):
+        return DEVICE_COLOR_COMPONENTS.get(str(color_space))
+    if not isinstance(color_space, pikepdf.Array) or len(color_space) != 2:
+        return None
+    family = color_space[0]
+    if isinstance(family, pikepdf.Name) and str(family) in CAL_COLOR_COMPONENTS:
+        return CAL_COLOR_COMPONENTS[str(family)]
+
+    profile = icc_profile_stream(color_space)
+    if profile is None:
+        return None
+    component_count = stream_int(profile, "/N")
+    if component_count not in IMAGE_MODE_BY_COMPONENTS:
+        return None
+    profile_range = profile.get("/Range")
+    if profile_range is not None:
+        values = parse_decode_values(profile_range)
+        if values is None or len(values) != component_count * 2:
+            return None
+        if not is_default_decode(values, component_count):
+            return None
+    return component_count
+
+
+def image_color_space(stream_obj: pikepdf.Stream) -> tuple[int, Any, bool] | None:
+    # Returns (component count, colour space the JPEG samples are in, indexed) for
+    # the colour spaces whose samples can be re-encoded as they are. Everything
+    # else (Lab, Separation, DeviceN, Pattern, missing, unknown) is left alone.
+    try:
+        color_space = stream_obj.get("/ColorSpace")
+        component_count = base_color_components(color_space)
+        if component_count is not None:
+            return component_count, color_space, False
+        if not isinstance(color_space, pikepdf.Array) or len(color_space) != 4:
+            return None
+        if color_space[0] != pikepdf.Name.Indexed:
+            return None
+        base = color_space[1]
+        component_count = base_color_components(base)
+        if component_count is None:
+            return None
+        return component_count, base, True
     except Exception:
         return None
 
 
-def decode_image_stream(stream_obj: pikepdf.Stream, image_cls: Any) -> Any:
+def image_decode_values(stream_obj: pikepdf.Stream, component_count: int) -> list[float] | None:
+    try:
+        decode = stream_obj.get("/Decode")
+    except Exception:
+        return None
+    if decode is None:
+        return [0.0, 1.0] * component_count
+    values = parse_decode_values(decode)
+    if values is None or len(values) != component_count * 2:
+        return None
+    return values
+
+
+def true_color_lut(decode_values: list[float], inverted: bool) -> list[int]:
+    # Per-band table from a decoded 8-bit value to the colour the PDF means:
+    # colour = Decode(stored sample). Pillow hands back four-component JPEGs
+    # inverted (stored sample = 255 - value), with or without an Adobe marker.
+    lut: list[int] = []
+    for low, high in zip(decode_values[0::2], decode_values[1::2]):
+        scale = high - low
+        for value in range(256):
+            sample = 255 - value if inverted else value
+            lut.append(max(0, min(255, int(round((low * 255.0) + (sample * scale))))))
+    return lut
+
+
+def apply_indexed_palette(img: Any, stream_obj: pikepdf.Stream, component_count: int) -> Any | None:
+    # Viewers clamp indexes to hival, pikepdf and Pillow do not, so an image is
+    # only expanded when its lookup table holds exactly hival + 1 colours and no
+    # index points past it.
+    try:
+        indexed_space = stream_obj.get("/ColorSpace")
+        hival = int(indexed_space[2])
+        lookup = indexed_space[3]
+        lookup_bytes = lookup.read_bytes() if isinstance(lookup, pikepdf.Stream) else bytes(lookup)
+        if len(lookup_bytes) // component_count != hival + 1:
+            return None
+        if component_count == 4:
+            # pikepdf expands CMYK palettes itself, so the indexes are read again.
+            if img.mode != "CMYK" or stream_int(stream_obj, "/BitsPerComponent") != 8:
+                return None
+            return img if max(stream_obj.read_bytes(), default=0) <= hival else None
+        if img.mode != "P" or img.getextrema()[1] > hival:
+            return None
+        return img.convert(IMAGE_MODE_BY_COMPONENTS[component_count])
+    except Exception:
+        return None
+
+
+def decode_image_stream(stream_obj: pikepdf.Stream, image_cls: Any, allow_raw_jpeg: bool) -> Any:
     if not declared_pixels_ok(stream_obj):
         return None
 
@@ -878,7 +987,7 @@ def decode_image_stream(stream_obj: pikepdf.Stream, image_cls: Any) -> Any:
     except Exception:
         pass
 
-    if not stream_has_dct_filter(stream_obj):
+    if not allow_raw_jpeg:
         return None
 
     try:
@@ -890,52 +999,22 @@ def decode_image_stream(stream_obj: pikepdf.Stream, image_cls: Any) -> Any:
         return None
 
 
-def flatten_image_on_white(img: Any, image_cls: Any) -> Any:
-    if img.mode == "RGBA":
-        background = image_cls.new("RGB", img.size, (255, 255, 255))
-        background.paste(img, mask=img.split()[-1])
-        return background
-    if img.mode == "LA":
-        background = image_cls.new("L", img.size, 255)
-        background.paste(img.split()[0], mask=img.split()[-1])
-        return background
-    if img.mode == "P":
-        if "transparency" in getattr(img, "info", {}):
-            return flatten_image_on_white(img.convert("RGBA"), image_cls)
-        return img.convert("RGB")
-    if img.mode == "CMYK":
-        return img.convert("RGB")
-    if img.mode not in ("L", "RGB"):
-        return img.convert("RGB")
-    return img
-
-
-def apply_soft_mask(img: Any, stream_obj: pikepdf.Stream, image_cls: Any) -> Any | None:
+def soft_mask_allows_recompress(stream_obj: pikepdf.Stream) -> bool:
+    # A soft mask stays attached and untouched; only the colour samples are
+    # re-encoded. That cannot be done when they were pre-blended with a matte
+    # colour or when the mask is stored inside the image data (JPEG 2000).
     try:
+        smask_in_data = stream_obj.get("/SMaskInData")
+        if smask_in_data is not None and smask_in_data != 0:
+            return False
         smask = stream_obj.get("/SMask")
+        if smask is None:
+            return True
+        if isinstance(smask, pikepdf.Stream):
+            return smask.get("/Matte") is None
+        return str(smask) in {"/None", "None", "none"}
     except Exception:
-        smask = None
-
-    if smask is None or str(smask) in {"/None", "None", "none"}:
-        return img
-    if not isinstance(smask, pikepdf.Stream):
-        return None
-    if not declared_pixels_ok(smask):
-        return None
-
-    mask_img = decode_image_stream(smask, image_cls)
-    if mask_img is None:
-        return None
-
-    try:
-        mask_img = mask_img.convert("L")
-        if mask_img.size != img.size:
-            mask_img = mask_img.resize(img.size)
-        rgba = img.convert("RGBA")
-        rgba.putalpha(mask_img)
-        return flatten_image_on_white(rgba, image_cls)
-    except Exception:
-        return None
+        return False
 
 
 def replace_image_with_jpeg(
@@ -943,20 +1022,19 @@ def replace_image_with_jpeg(
     jpeg_bytes: bytes,
     width: int,
     height: int,
-    mode: str,
+    color_space: Any,
+    component_count: int,
 ) -> None:
     stream_obj.write(jpeg_bytes, filter=pikepdf.Name("/DCTDecode"))
     stream_obj[pikepdf.Name.Width] = width
     stream_obj[pikepdf.Name.Height] = height
     stream_obj[pikepdf.Name.BitsPerComponent] = 8
-    stream_obj[pikepdf.Name.ColorSpace] = (
-        pikepdf.Name.DeviceGray if mode == "L" else pikepdf.Name.DeviceRGB
-    )
+    # The image stays in its own colour space (for /Indexed, the base space)
+    # and keeps its /SMask and /Mask entries.
+    stream_obj[pikepdf.Name.ColorSpace] = color_space
     for key in (
         pikepdf.Name.DecodeParms,
         pikepdf.Name.Decode,
-        pikepdf.Name.SMask,
-        pikepdf.Name.Mask,
         pikepdf.Name("/Alternates"),
     ):
         try:
@@ -964,6 +1042,9 @@ def replace_image_with_jpeg(
                 del stream_obj[key]
         except Exception:
             continue
+    if component_count == 4:
+        # Pillow writes CMYK JPEGs with inverted samples and an Adobe marker.
+        stream_obj[pikepdf.Name.Decode] = pikepdf.Array([1, 0, 1, 0, 1, 0, 1, 0])
 
 
 def recompress_images(
@@ -1018,24 +1099,55 @@ def recompress_images(
                 if len(raw_bytes) < MIN_RECOMPRESS_IMAGE_BYTES:
                     continue
 
-                img = decode_image_stream(stream_obj, Image)
+                color_info = image_color_space(stream_obj)
+                if color_info is None:
+                    continue
+                component_count, color_space, indexed = color_info
+                codec = image_codec(stream_obj)
+                if codec is None:
+                    continue
+                if indexed and (codec != "samples" or stream_obj.get("/Decode") is not None):
+                    continue
+                if codec == "dct" and not dct_color_transform_ok(stream_obj, component_count):
+                    continue
+                decode_values = image_decode_values(stream_obj, component_count)
+                if decode_values is None:
+                    continue
+                if codec == "jpx" and not is_default_decode(decode_values, component_count):
+                    continue
+                if not soft_mask_allows_recompress(stream_obj):
+                    continue
+
+                img = decode_image_stream(
+                    stream_obj,
+                    Image,
+                    allow_raw_jpeg=codec == "dct" and icc_profile_stream(color_space) is None,
+                )
                 if img is None:
                     continue
                 if img.mode == "1":
                     continue
-
-                img = apply_pdf_decode(img, stream_obj.get("/Decode"))
-                if img is None:
+                if getattr(img, "format", None) not in PIL_FORMATS_BY_CODEC[codec]:
+                    continue
+                if codec == "jpx" and img.mode in ("RGBA", "LA"):
+                    # /SMaskInData is 0 here, so an alpha band inside the JPEG 2000
+                    # data is to be ignored. Viewers disagree on that, so it is
+                    # only dropped when it is fully opaque anyway.
+                    if img.getchannel("A").getextrema()[0] != 255:
+                        continue
+                    img = img.convert(img.mode[:-1])
+                if indexed:
+                    img = apply_indexed_palette(img, stream_obj, component_count)
+                if img is None or img.mode != IMAGE_MODE_BY_COMPONENTS[component_count]:
                     continue
 
                 longest_edge = max(img.size) if img.size else 0
                 if longest_edge < MIN_RECOMPRESS_IMAGE_EDGE:
                     continue
 
-                masked = apply_soft_mask(img, stream_obj, Image)
-                if masked is None:
-                    continue
-                img = flatten_image_on_white(masked, Image)
+                lut = true_color_lut(decode_values, inverted=codec == "dct" and component_count == 4)
+                if lut != list(range(256)) * component_count:
+                    img = img.point(lut)
 
                 if max_image_edge and max_image_edge > 0 and longest_edge > max_image_edge:
                     scale = max_image_edge / float(longest_edge)
@@ -1056,7 +1168,8 @@ def recompress_images(
                     next_jpeg,
                     img.size[0],
                     img.size[1],
-                    img.mode,
+                    color_space,
+                    component_count,
                 )
                 images_replaced += 1
                 bytes_out += len(next_jpeg)
