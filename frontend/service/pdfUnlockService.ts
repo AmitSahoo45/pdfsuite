@@ -48,7 +48,7 @@ export const unlockPdfBytes = async (
     if (readTrailerEncryption(bytes) === false)
         throw new UnlockPdfError('not-protected', 'This PDF is not protected.');
 
-    const { PDFDict, PDFDocument, PDFName, PDFRef, PDFStream } = await import('@cantoo/pdf-lib');
+    const { PDFDict, PDFDocument, PDFInvalidObject, PDFName, PDFRef, PDFStream } = await import('@cantoo/pdf-lib');
     throwIfAborted(signal);
 
     let pdfDoc;
@@ -65,6 +65,15 @@ export const unlockPdfBytes = async (
     const { context } = pdfDoc;
     const encryptRefs = [context.trailerInfo.Encrypt];
     for (const [ref, object] of context.enumerateIndirectObjects()) {
+        // A linearized file's first cross-reference stream is not decryptable, so the parser keeps
+        // it as raw bytes.
+        if (object instanceof PDFInvalidObject) {
+            const raw = new Uint8Array(object.sizeInBytes());
+            object.copyBytesInto(raw, 0);
+            if (/\/Type\s*\/(XRef|ObjStm)\b/.test(new TextDecoder('latin1').decode(raw.subarray(0, 4096))))
+                context.delete(ref);
+            continue;
+        }
         const dict = object instanceof PDFStream ? object.dict : object instanceof PDFDict ? object : null;
         if (!dict)
             continue;
