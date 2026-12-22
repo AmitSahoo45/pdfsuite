@@ -21,6 +21,15 @@ export const rotateTool: ToolDefinition = {
         'Choose which pages to turn, and which way.',
         'Save the files.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can I turn only some pages?',
+            answer: 'Yes. Click single pages, type a range, or turn only the upright or only the wide ones.',
+        },
+        {
+            question: 'Does the turn stay when I send the file?',
+            answer: 'Yes. It is saved in the PDF, so every viewer shows the page the same way.',
+        },
+    ],
     next: ['organize', 'merge', 'compress'],
 };

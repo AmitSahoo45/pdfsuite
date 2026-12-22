@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Button from '@/components/ui/button';
 import { Segmented, SelectField, TextField, Toggle } from '@/components/ui/controls';
 import { TOOLS } from '@/constants/tools';
-import { isAccepted } from '@/hook/useToolFiles';
+import { isAccepted } from '@/lib/accepts';
 import { useToolRun } from '@/hook/useToolRun';
 import { takeHandoff } from '@/lib/handoff';
 import type { OperationContext, OperationResult } from '@/types/operation';

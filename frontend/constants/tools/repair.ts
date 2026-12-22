@@ -21,6 +21,15 @@ export const repairTool: ToolDefinition = {
         'We rebuild its structure and check every page.',
         'Download the repaired file.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Which damage can be repaired?',
+            answer: 'Broken indexes, cut-off downloads and extra data before or after the file. Pages whose content is missing cannot be brought back.',
+        },
+        {
+            question: 'What does “saved as pictures” mean?',
+            answer: 'The structure was beyond repair, but the pages could still be drawn. They look right, but their text cannot be selected. OCR PDF makes it selectable again.',
+        },
+    ],
     next: ['compress', 'organize', 'pdf-to-pdfa'],
 };

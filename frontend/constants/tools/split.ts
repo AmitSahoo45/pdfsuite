@@ -21,6 +21,19 @@ export const splitTool: ToolDefinition = {
         'Choose ranges, single pages or a fixed number of pages.',
         'Split, then download the files one by one or as a ZIP.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'What ways are there to split a PDF?',
+            answer: 'By page ranges, every few pages, one file per page, only the pages you click, or into parts that stay below a file size.',
+        },
+        {
+            question: 'Does splitting lower the quality?',
+            answer: 'No. Pages are copied as they are, so text and pictures stay the same.',
+        },
+        {
+            question: 'How do I make parts small enough for email?',
+            answer: 'Choose “By file size” and type the largest size you can send. A single page that is larger than that on its own stays in one part, and you are told about it.',
+        },
+    ],
     next: ['merge', 'compress', 'organize'],
 };

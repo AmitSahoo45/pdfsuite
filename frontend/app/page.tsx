@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import ToolGlyph from '@/components/glyphs/ToolGlyph';
 import InstallButton from '@/components/home/InstallButton';
+import OfflineButton from '@/components/home/OfflineButton';
 import StartSheet from '@/components/home/StartSheet';
 import ToolWall from '@/components/home/ToolWall';
 import { TOOLS, TOOL_LIST, getToolGroup, toolPath } from '@/constants/tools';
@@ -80,7 +81,7 @@ const Home = () => (
                 <div>
                     <h2 className="type-title text-4xl">What runs where</h2>
                     <p className="mt-4 text-lg text-ink-soft">Most PDF sites upload your file to their computers. Here the tool comes to the file.</p>
-                    <div className="mt-6"><InstallButton /></div>
+                    <div className="mt-6 flex flex-wrap items-start gap-3"><InstallButton /><OfflineButton /></div>
                 </div>
                 <dl className="divide-y-2 divide-rule text-lg [&>div]:grid [&>div]:gap-x-8 [&>div]:gap-y-1 [&>div]:py-5 [&>div]:sm:grid-cols-[15rem_minmax(0,1fr)] [&_dt]:font-semibold [&>div:first-child]:pt-0">
                     <div><dt>On your device</dt><dd>{onDevice} of {TOOL_LIST.length} tools. The file is never sent anywhere.</dd></div>

@@ -41,7 +41,9 @@ export interface PreparedImageFile {
     fallback?: () => Promise<PreparedPdfPage>;
 }
 
-const readErrorMessage = (fileName: string) => `Couldn't read ${fileName}. Is it a valid image?`;
+const readErrorMessage = (fileName: string) => (/\.hei[cf]$/i.test(fileName)
+    ? `This browser cannot open HEIC photos such as ${fileName}. Use Safari, or save the photo as JPG first.`
+    : `Couldn't read ${fileName}. Is it a valid image?`);
 
 const MIME_BY_FORMAT = {
     jpeg: 'image/jpeg',

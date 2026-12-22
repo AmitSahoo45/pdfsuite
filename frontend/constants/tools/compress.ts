@@ -19,8 +19,21 @@ export const compressTool: ToolDefinition = {
     steps: [
         'Add one or more PDFs.',
         'Choose a level, or type the size you need.',
-        'Compress and compare before and after.',
+        'Compress, and see how much was saved.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'How does it get smaller?',
+            answer: 'Photos are stored at a lower resolution and the rest of the file is packed more tightly. Text and line drawings are not touched, so they stay sharp.',
+        },
+        {
+            question: 'Why did my file hardly shrink?',
+            answer: 'It probably holds mostly text and fonts, or was compressed before. Files with large photos and colour scans shrink the most.',
+        },
+        {
+            question: 'Can I reach an exact limit, such as 1 MB?',
+            answer: 'Type the size and the quality goes down step by step until the file fits. If it cannot fit without losing text, you are told how small it got.',
+        },
+    ],
     next: ['merge', 'protect', 'pdf-to-pdfa'],
 };

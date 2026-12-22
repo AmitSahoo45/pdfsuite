@@ -18,9 +18,18 @@ export const pdfToMarkdownTool: ToolDefinition = {
     runsOn: 'device',
     steps: [
         'Add a PDF.',
-        'Check the preview.',
-        'Copy the text or download the file.',
+        'Choose the pages and what to keep.',
+        'Download the Markdown file.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'What is kept?',
+            answer: 'Headings, paragraphs, lists, tables, links, and bold and italic text. Pictures can come along in a ZIP.',
+        },
+        {
+            question: 'Why use Markdown for AI prompts?',
+            answer: 'It keeps the structure of a document in plain text, so a language model can tell headings and tables apart.',
+        },
+    ],
     next: ['summarize', 'pdf-to-word', 'translate'],
 };

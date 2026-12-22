@@ -18,9 +18,22 @@ export const pdfToExcelTool: ToolDefinition = {
     runsOn: 'device',
     steps: [
         'Add a PDF with tables.',
-        'Check which tables were found.',
-        'Download the XLSX or CSV file.',
+        'Choose one sheet for each table or for each page.',
+        'Download the XLSX file.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can I calculate with the numbers?',
+            answer: 'Yes. Printed numbers and dates are turned into real values. You can turn this off to keep them as text.',
+        },
+        {
+            question: 'What happens with a table that runs over several pages?',
+            answer: 'It is joined into one sheet, and the repeated heading is left out.',
+        },
+        {
+            question: 'Can it read a scanned statement?',
+            answer: 'Run OCR PDF on it first, then convert the result. Check the figures afterwards.',
+        },
+    ],
     next: ['excel-to-pdf', 'pdf-to-markdown'],
 };

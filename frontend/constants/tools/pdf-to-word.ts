@@ -21,6 +21,15 @@ export const pdfToWordTool: ToolDefinition = {
         'Choose how to treat the layout.',
         'Download the DOCX file.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Will it look exactly like the PDF?',
+            answer: 'Paragraphs, headings, tables, lists and pictures are rebuilt so that you can edit them. Simple documents come very close; brochures with many columns and layers need some tidying up.',
+        },
+        {
+            question: 'Can I convert a scan?',
+            answer: 'Run OCR PDF on it first. That gives the scan the text a Word file is made from.',
+        },
+    ],
     next: ['word-to-pdf', 'pdf-to-markdown', 'translate'],
 };

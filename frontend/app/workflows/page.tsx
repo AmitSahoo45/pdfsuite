@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import WorkflowClient from '@/components/workflow/WorkflowClient';
+import { SITE_CARD } from '@/lib/site';
 
 const title = 'PDF workflows: run several tools in one go';
 const description = 'Chain PDF tools such as merge, page numbers, OCR and compress. Save the chain on your device and run it on many files at once, without uploading them.';
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
     title,
     description,
     alternates: { canonical: '/workflows' },
-    openGraph: { type: 'website', url: '/workflows', title, description },
+    openGraph: { type: 'website', url: '/workflows', title, description, images: [SITE_CARD] },
 };
 
 const Workflows = () => (

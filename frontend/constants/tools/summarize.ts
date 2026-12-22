@@ -21,6 +21,15 @@ export const summarizeTool: ToolDefinition = {
         'Choose the length of the summary.',
         'Copy it, or follow the page links.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Does my document leave my device?',
+            answer: 'Not when the AI in your browser does the work. If your browser has none, you can choose the cloud. Only then the text goes to an AI provider through our server. We keep nothing; the provider may store it for a limited time, up to 30 days, but does not train on it.',
+        },
+        {
+            question: 'Can I trust the summary?',
+            answer: 'Use it to find your way, not as a replacement. Every point names its pages, so you can check it there.',
+        },
+    ],
     next: ['translate', 'pdf-to-markdown'],
 };

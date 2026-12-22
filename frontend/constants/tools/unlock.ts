@@ -21,6 +21,15 @@ export const unlockTool: ToolDefinition = {
         'Type its password if it asks for one.',
         'Download the unlocked copy.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can it open a PDF when I do not know the password?',
+            answer: 'No. You need the password to open the file. Limits on printing, copying or editing can be lifted without one.',
+        },
+        {
+            question: 'Am I allowed to do this?',
+            answer: 'Only with files that are yours or that you have permission to change.',
+        },
+    ],
     next: ['edit', 'compress', 'pdf-to-word'],
 };

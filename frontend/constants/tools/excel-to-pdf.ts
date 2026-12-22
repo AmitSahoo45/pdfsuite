@@ -21,6 +21,19 @@ export const excelToPdfTool: ToolDefinition = {
         'Choose how sheets fit on the page.',
         'Download the PDFs.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'How do I stop columns from being cut off?',
+            answer: 'Keep “All columns on one page”. For very wide sheets, choose landscape as well.',
+        },
+        {
+            question: 'Which files work?',
+            answer: 'XLSX, XLSM, XLS, ODS, CSV and TSV. Macros are not run.',
+        },
+        {
+            question: 'Why is there a download the first time?',
+            answer: 'The converter is LibreOffice, which runs in your browser. It is about 80 MB, and your browser keeps it for next time.',
+        },
+    ],
     next: ['merge', 'compress', 'protect'],
 };

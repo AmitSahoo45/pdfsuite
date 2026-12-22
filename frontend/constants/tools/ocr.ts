@@ -21,6 +21,19 @@ export const ocrTool: ToolDefinition = {
         'Choose the language of the text.',
         'Download the searchable PDF, or the plain text.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Which languages can it read?',
+            answer: 'English, Hindi, Spanish, French, German, Italian, Portuguese, Russian, Arabic, Bengali, Tamil, simplified Chinese, Japanese and Korean. You can choose more than one for a document.',
+        },
+        {
+            question: 'Will my scan look different?',
+            answer: 'No. The text is added invisibly on top of the scan, so the page looks the same.',
+        },
+        {
+            question: 'How accurate is it?',
+            answer: 'Clean, straight print reads well. Handwriting and blurry photos do not. The result shows how certain the reading was.',
+        },
+    ],
     next: ['pdf-to-word', 'translate', 'compress'],
 };

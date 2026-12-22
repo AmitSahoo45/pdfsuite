@@ -21,6 +21,19 @@ export const protectTool: ToolDefinition = {
         'Type a password, and set permissions if you need them.',
         'Download the locked files.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'What happens if I forget the password?',
+            answer: 'Nobody can open the file, and we cannot help: the password never leaves your device. Keep the original.',
+        },
+        {
+            question: 'How safe are the permissions?',
+            answer: 'They are a request that PDF programs are expected to follow, and some do not. Only the password to open the file really keeps people out.',
+        },
+        {
+            question: 'How strong is the encryption?',
+            answer: 'AES with 256-bit keys, the strongest that PDF offers. It is only as good as your password, so make it long.',
+        },
+    ],
     next: ['redact', 'watermark', 'compress'],
 };

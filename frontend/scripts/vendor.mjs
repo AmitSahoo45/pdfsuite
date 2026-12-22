@@ -103,3 +103,9 @@ await Promise.all(bundles.map(async ({ name, from, extra = '', copy }) => {
     await writeFile(stamp, version);
     console.log(`vendor: ${name} ${version}`);
 }));
+
+/** What "Save for offline use" takes along. OCR and the office converter are large and kept once they are used. */
+const listed = (dir) => readdirSync(path.join(target, dir), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && !/^(\.version|LICENSE.*)$/.test(entry.name))
+    .map((entry) => `/vendor/${path.relative(target, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/')}`);
+await writeFile(path.join(target, 'offline.json'), JSON.stringify(['pdfjs', 'qpdf'].flatMap(listed)));

@@ -4,20 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { useDropzone, type DropzoneState, type FileRejection } from 'react-dropzone';
 
+import { isAccepted, isPdf } from '@/lib/accepts';
 import { revokeBlobUrl } from '@/lib/blobUrls';
-import { readTrailerEncryption } from '@/lib/pdfEncryption';
 import { drawPdfPreview } from '@/lib/pdfPreview';
 import { uuid } from '@/lib/utils';
 import type { ToolDefinition } from '@/types/tool';
 import type { FileActions, ToolFile } from '@/types/workspace';
-
-const extensionOf = (name: string) => `.${name.split('.').pop()?.toLowerCase() ?? ''}`;
-
-export const isPdf = (file: File): boolean => file.type === 'application/pdf' || extensionOf(file.name) === '.pdf';
-
-/** Browsers do not know the type of every file, so the name counts too. */
-export const isAccepted = (file: File, accept: Record<string, string[]>): boolean =>
-    Object.entries(accept).some(([type, extensions]) => extensions.includes(extensionOf(file.name)) || (type.endsWith('/*') ? file.type.startsWith(type.slice(0, -1)) : file.type === type));
 
 const inspect = async (file: File): Promise<Partial<ToolFile>> => {
     if (file.size === 0) return { status: 'broken', problem: 'This file is empty.' };
@@ -28,12 +20,13 @@ const inspect = async (file: File): Promise<Partial<ToolFile>> => {
             const { previewUrl, pages } = await loadImagePreview(file);
             return { status: 'ready', preview: previewUrl, pages: pages > 1 ? pages : null };
         } catch {
-            return { status: 'broken', problem: 'This picture could not be read.' };
+            return { status: 'broken', problem: /\.hei[cf]$/i.test(file.name) ? 'This browser cannot open HEIC photos. Use Safari, or save it as JPG first.' : 'This picture could not be read.' };
         }
     }
     try {
         const { pages, preview } = await drawPdfPreview(file);
         // Opened without a password, but with limits on what may be done with it.
+        const { readTrailerEncryption } = await import('@/lib/pdfEncryption');
         const limited = readTrailerEncryption(new Uint8Array(await file.arrayBuffer())) === true;
         return limited ? { status: 'locked', problem: 'limits', pages, preview } : { status: 'ready', pages, preview };
     } catch (error) {

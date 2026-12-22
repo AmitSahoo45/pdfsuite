@@ -75,4 +75,7 @@ export const ACCEPTED_IMAGE_TYPES: Record<string, string[]> = {
     'image/gif': ['.gif'],
     'image/bmp': ['.bmp'],
     'image/avif': ['.avif'],
+    // Opened by the browser itself, which today means Safari.
+    'image/heic': ['.heic'],
+    'image/heif': ['.heif'],
 };

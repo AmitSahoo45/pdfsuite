@@ -24,13 +24,14 @@ export const generateMetadata = async (props: Props): Promise<Metadata> => {
     const tool = await findTool(props);
     if (!tool) return {};
     const path = toolPath(tool.id);
+    const card = { url: `/og/${tool.slug}.png`, width: 1200, height: 630, alt: `${tool.name}. ${tool.short}` };
     return {
         title: tool.seoTitle,
         description: tool.seoDescription,
         keywords: [tool.name, ...tool.keywords],
         alternates: { canonical: path },
-        openGraph: { type: 'website', url: path, siteName: SITE_NAME, title: tool.seoTitle, description: tool.seoDescription },
-        twitter: { card: 'summary_large_image', title: tool.seoTitle, description: tool.seoDescription },
+        openGraph: { type: 'website', url: path, siteName: SITE_NAME, title: tool.seoTitle, description: tool.seoDescription, images: [card] },
+        twitter: { card: 'summary_large_image', title: tool.seoTitle, description: tool.seoDescription, images: [card] },
     };
 };
 

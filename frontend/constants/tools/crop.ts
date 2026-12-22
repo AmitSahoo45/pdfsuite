@@ -21,6 +21,15 @@ export const cropTool: ToolDefinition = {
         'Draw the area to keep, or trim the margins automatically.',
         'Apply it to one page or all pages, and save.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can the margins be found for me?',
+            answer: 'Yes. “Trim white edges” looks at the pages and sets the area around what is printed on them.',
+        },
+        {
+            question: 'Is the part I cut off gone?',
+            answer: 'It is no longer shown or printed, but it is still inside the file. To remove private content, use Redact PDF.',
+        },
+    ],
     next: ['organize', 'compress', 'pdf-to-jpg'],
 };

@@ -19,7 +19,9 @@ export const ACCEPT_EXCEL: Record<string, string[]> = {
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
     'application/vnd.ms-excel': ['.xls'],
     'application/vnd.oasis.opendocument.spreadsheet': ['.ods'],
+    'application/vnd.ms-excel.sheet.macroenabled.12': ['.xlsm'],
     'text/csv': ['.csv'],
+    'text/tab-separated-values': ['.tsv'],
 };
 
 export const ACCEPT_HTML: Record<string, string[]> = { 'text/html': ['.html', '.htm'] };

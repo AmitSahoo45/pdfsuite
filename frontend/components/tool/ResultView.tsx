@@ -9,7 +9,7 @@ import ToolGlyph from '@/components/glyphs/ToolGlyph';
 import Button, { buttonClass } from '@/components/ui/button';
 import { TOOLS, toolPath } from '@/constants/tools';
 import type { FinishedRun, ResultFile } from '@/hook/useToolRun';
-import { isAccepted } from '@/hook/useToolFiles';
+import { isAccepted } from '@/lib/accepts';
 import { revokeBlobUrl } from '@/lib/blobUrls';
 import { count, formatBytes } from '@/lib/format';
 import { setHandoff } from '@/lib/handoff';

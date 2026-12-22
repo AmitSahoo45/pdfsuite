@@ -58,7 +58,7 @@ export const EnginePicker = ({ engine, onEngine, device, limit }: { engine: Engi
             label="Where should the AI run?" value={engine ?? ''} onChange={(value) => onEngine(value as Engine)}
             options={[
                 ...(device ? [{ value: 'device', label: 'On this device', hint: 'Nothing is sent. Chrome gets its AI model the first time.' }] : []),
-                ...(cloud ? [{ value: 'cloud', label: 'In the cloud', hint: `Better results. The text of up to ${Math.round(limit / 2500)} pages goes to an AI provider through our server. The file and its pictures stay here, and we keep nothing.` }] : []),
+                ...(cloud ? [{ value: 'cloud', label: 'In the cloud', hint: `Better results. The text of up to ${Math.round(limit / 2500)} pages goes to an AI provider through our server. The file and its pictures stay here. We keep nothing; the provider may store the text for up to 30 days.` }] : []),
             ]}
         />
     );

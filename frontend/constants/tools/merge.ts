@@ -21,6 +21,19 @@ export const mergeTool: ToolDefinition = {
         'Drag them into the order you want.',
         'Merge, then download the single file.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'How many PDFs can I join at once?',
+            answer: 'Up to 50 files of up to 200 MB each. Very large jobs also depend on the memory of your device.',
+        },
+        {
+            question: 'Can I find the original files again in the result?',
+            answer: 'Yes. Each file gets its own bookmark in the merged PDF. You can turn that off.',
+        },
+        {
+            question: 'What about files with a password?',
+            answer: 'Type the password on the file card and the file is joined like the others. The merged PDF has no password; use Protect PDF to add one.',
+        },
+    ],
     next: ['compress', 'page-numbers', 'organize', 'protect'],
 };

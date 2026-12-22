@@ -7,8 +7,9 @@ import { useDropzone } from 'react-dropzone';
 import ToolGlyph from '@/components/glyphs/ToolGlyph';
 import Button from '@/components/ui/button';
 import { TOOLS, getToolGroup, toolPath } from '@/constants/tools';
-import { isAccepted } from '@/hook/useToolFiles';
+import { isAccepted } from '@/lib/accepts';
 import { count, formatBytes } from '@/lib/format';
+import { takeSharedFiles } from '@/lib/offline';
 import { setHandoff } from '@/lib/handoff';
 import { suggestTools, type Suggestion } from '@/lib/suggestTools';
 
@@ -44,6 +45,20 @@ const StartSheet = () => {
 
     const ready = found?.suggestions != null;
     useEffect(() => { if (ready) heading.current?.focus({ preventScroll: true }); }, [ready]);
+
+    // Files that arrive with "Open with" on a computer or from the share menu of a phone.
+    const lookAt = useRef(look);
+    useEffect(() => { lookAt.current = look; });
+    useEffect(() => {
+        const { launchQueue } = window as unknown as { launchQueue?: { setConsumer: (consumer: (launch: { files?: FileSystemFileHandle[] }) => void) => void } };
+        launchQueue?.setConsumer(({ files }) => {
+            if (files?.length) void Promise.all(files.map((handle) => handle.getFile())).then((list) => lookAt.current(list));
+        });
+        if (new URLSearchParams(window.location.search).has('shared')) {
+            window.history.replaceState(null, '', '/');
+            void takeSharedFiles().then((list) => lookAt.current(list));
+        }
+    }, []);
 
     const go = (id: Suggestion['id']) => {
         if (!found) return;

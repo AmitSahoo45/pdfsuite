@@ -21,6 +21,15 @@ export const compareTool: ToolDefinition = {
         'Go through the changes one by one.',
         'Download a report if you need one.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'What does it find?',
+            answer: 'Words that were added, removed or changed. It can also point out pictures, lines and colours that differ.',
+        },
+        {
+            question: 'Can I compare two scans?',
+            answer: 'Run OCR PDF on both first, so there is text to compare.',
+        },
+    ],
     next: ['merge', 'redact'],
 };

@@ -21,6 +21,15 @@ export const watermarkTool: ToolDefinition = {
         'Write the text or add an image, and place it.',
         'Save the stamped files.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can I use my logo?',
+            answer: 'Yes. Choose an image and set its size, position and opacity. A PNG with a transparent background works best.',
+        },
+        {
+            question: 'Can a watermark be removed again?',
+            answer: 'With the right software, yes. It marks a document; it does not lock it. Use Protect PDF for that.',
+        },
+    ],
     next: ['protect', 'page-numbers', 'compress'],
 };

@@ -2,11 +2,12 @@ import type { Metadata, Viewport } from 'next';
 import { Anek_Latin, Atkinson_Hyperlegible_Next } from 'next/font/google';
 import { Toaster } from 'react-hot-toast';
 
+import AppHelper from '@/components/site/AppHelper';
 import CommandPalette from '@/components/site/CommandPalette';
 import Footer from '@/components/site/Footer';
 import Header from '@/components/site/Header';
 import { THEME_SCRIPT } from '@/components/site/themeScript';
-import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site';
+import { SITE_CARD, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site';
 
 import './globals.css';
 
@@ -20,6 +21,9 @@ const heading = Anek_Latin({
 const text = Atkinson_Hyperlegible_Next({
     variable: '--font-text',
     subsets: ['latin', 'latin-ext'],
+    // Next has no measurements of this font to adjust a system font with.
+    adjustFontFallback: false,
+    fallback: ['Verdana', 'system-ui', 'sans-serif'],
     display: 'swap',
 });
 
@@ -37,14 +41,16 @@ export const metadata: Metadata = {
     title: { default: SITE_TITLE, template: `%s | ${SITE_NAME}` },
     description: SITE_DESCRIPTION,
     applicationName: SITE_NAME,
+    appleWebApp: { capable: true, title: SITE_NAME },
     openGraph: {
         type: 'website',
         locale: 'en_US',
         siteName: SITE_NAME,
         title: SITE_TITLE,
         description: SITE_DESCRIPTION,
+        images: [SITE_CARD],
     },
-    twitter: { card: 'summary_large_image', title: SITE_TITLE, description: SITE_DESCRIPTION },
+    twitter: { card: 'summary_large_image', title: SITE_TITLE, description: SITE_DESCRIPTION, images: [SITE_CARD] },
     robots: {
         index: true,
         follow: true,
@@ -62,6 +68,7 @@ const RootLayout = ({ children }: Readonly<{ children: React.ReactNode }>) => (
             <main id="main" className="flex-1">{children}</main>
             <Footer />
             <CommandPalette />
+            <AppHelper />
             <Toaster
                 position="bottom-center"
                 toastOptions={{

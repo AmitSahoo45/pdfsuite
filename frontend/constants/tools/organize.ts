@@ -21,6 +21,15 @@ export const organizeTool: ToolDefinition = {
         'Drag, delete, copy, turn or insert pages.',
         'Save the new version.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can I add pages from another PDF?',
+            answer: 'Yes. Add more files and drag their pages to where they belong. You can also insert empty pages.',
+        },
+        {
+            question: 'Is my original file changed?',
+            answer: 'No. You download a new version, and the file you opened stays as it was.',
+        },
+    ],
     next: ['page-numbers', 'compress', 'rotate'],
 };

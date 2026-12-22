@@ -21,6 +21,19 @@ export const redactTool: ToolDefinition = {
         'Search for text or draw over what has to go.',
         'Apply, and download a file without it.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can someone uncover the text again?',
+            answer: 'No. Pages with a box are saved as new pictures with the box already in them, and the covered text is left out of the file. We then search the result again, and nothing is saved if a searched word is still there.',
+        },
+        {
+            question: 'Can I still search the rest of the page?',
+            answer: 'Yes. The words you did not cover stay searchable and can be copied.',
+        },
+        {
+            question: 'What else is removed?',
+            answer: 'Title, author, comments, attachments and other hidden data, unless you turn that off. Always read through the result before you send it.',
+        },
+    ],
     next: ['protect', 'compress', 'compare'],
 };

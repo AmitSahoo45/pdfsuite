@@ -17,10 +17,19 @@ export const htmlToPdfTool: ToolDefinition = {
     maxFileSizeMB: 20,
     runsOn: 'server-url',
     steps: [
-        'Paste the address of a public page.',
+        'Paste the address of a public page, or add an HTML file.',
         'Choose the page size and direction.',
         'Download the PDF.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Can I save a page that needs a login?',
+            answer: 'Not by its address, because our server opens the page without your account. Save the page as an HTML file in your browser and add that file instead.',
+        },
+        {
+            question: 'Is the web address stored?',
+            answer: 'No. Our server opens the page, sends back the PDF and keeps neither.',
+        },
+    ],
     next: ['compress', 'edit', 'merge'],
 };

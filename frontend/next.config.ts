@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import type { webpack } from 'next/dist/compiled/webpack/webpack';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -35,6 +36,19 @@ const securityHeaders = [
     ...(isProduction ? [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }] : []),
 ];
 
+/** Writes the names of all build files to one list, which the service worker reads to save the app for offline use. */
+class OfflineList {
+    apply(compiler: webpack.Compiler) {
+        const { Compilation, sources } = compiler.webpack;
+        compiler.hooks.compilation.tap('OfflineList', (compilation: webpack.Compilation) => {
+            compilation.hooks.processAssets.tap({ name: 'OfflineList', stage: Compilation.PROCESS_ASSETS_STAGE_REPORT }, (assets: Record<string, unknown>) => {
+                const files = Object.keys(assets).filter((name) => /^static\/.+\.(m?js|css|woff2|wasm)$/.test(name)).map((name) => `/_next/${name}`);
+                if (compilation.compiler === compiler) compilation.emitAsset('static/offline.json', new sources.RawSource(JSON.stringify(files)));
+            });
+        });
+    }
+}
+
 const nextConfig: NextConfig = {
     devIndicators: false,
     poweredByHeader: false,
@@ -48,6 +62,7 @@ const nextConfig: NextConfig = {
             config.resolve.fallback = { ...config.resolve.fallback, fs: false, 'fs/promises': false, path: false, module: false, crypto: false, url: false, os: false, https: false, http: false };
             config.plugins.push(new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: { request: string }) => { resource.request = resource.request.slice(5); }));
         }
+        if (!isServer) config.plugins.push(new OfflineList());
         return config;
     },
     async headers() {

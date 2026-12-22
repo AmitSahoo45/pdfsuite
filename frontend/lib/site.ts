@@ -14,3 +14,5 @@ export const SITE_NAME = 'PDFSuite';
 export const SITE_TITLE = 'PDFSuite: PDF tools that run on your own device';
 export const SITE_DESCRIPTION =
     'Merge, split, compress, convert, edit, sign and redact PDFs in your browser. Files stay on your device. Free, no account, works offline.';
+/** Picture for links in chats and social networks. Made by scripts/brand.mjs. */
+export const SITE_CARD = { url: '/og/home.png', width: 1200, height: 630, alt: 'PDFSuite: Every PDF tool. Your files stay put.' };

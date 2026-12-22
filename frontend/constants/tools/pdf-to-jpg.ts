@@ -21,6 +21,15 @@ export const pdfToJpgTool: ToolDefinition = {
         'Choose whole pages or only the pictures, and the quality.',
         'Download the images.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Which resolution should I choose?',
+            answer: '150 dpi is good for screens, and 300 dpi for printing.',
+        },
+        {
+            question: 'What is the difference between pages and photos?',
+            answer: '“Pages as images” makes one picture of each page. “Photos in the PDF” takes out the pictures that were put into the file.',
+        },
+    ],
     next: ['jpg-to-pdf', 'compress'],
 };

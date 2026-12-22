@@ -9,7 +9,7 @@ export const pdfToPdfaTool: ToolDefinition = {
     short: 'Prepare a file for long-term archiving.',
     lead: 'Convert to the ISO standard for archiving, which many courts, banks and public offices ask for.',
     seoTitle: 'Convert PDF to PDF/A for archiving',
-    seoDescription: 'Convert PDF to PDF/A-2b, 3b or 1b in your browser, with a conformance report. The document never leaves your device.',
+    seoDescription: 'Convert PDF to PDF/A-2b in your browser: fonts embedded, colours described, scripts removed. The document never leaves your device.',
     keywords: ['archive', 'iso 19005', 'archival', 'long term', 'pdfa', 'court filing'],
     accept: ACCEPT_PDF,
     inputNoun: 'PDFs',
@@ -18,9 +18,22 @@ export const pdfToPdfaTool: ToolDefinition = {
     runsOn: 'device',
     steps: [
         'Add a PDF.',
-        'Choose the PDF/A version you were asked for.',
-        'Download the file and its report.',
+        'Convert it to PDF/A-2b.',
+        'Read what was changed, and download the file.',
     ],
-    faqs: [],
+    faqs: [
+        {
+            question: 'Which PDF/A version do I get?',
+            answer: 'PDF/A-2b, which keeps the look of the document for the long term. Other versions, such as PDF/A-1b or 3b, are not available here.',
+        },
+        {
+            question: 'Is the result checked?',
+            answer: 'The converter fixes what the standard does not allow, but it does not certify the file. If an office requires proof, test it with a validator such as veraPDF.',
+        },
+        {
+            question: 'Why did some pages turn into pictures?',
+            answer: 'They use fonts that are missing from the file, or colours made for printing presses. Their text stays searchable.',
+        },
+    ],
     next: ['compress', 'merge'],
 };
