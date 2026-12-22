@@ -91,7 +91,7 @@ const ResultView = ({ tool, run, onAgain, onRestart, children, childrenFirst = f
     const asFiles = () => files.map((file) => new File([file.blob], file.filename, { type: file.mimeType }));
 
     useEffect(() => {
-        heading.current?.focus();
+        heading.current?.focus({ preventScroll: true });
         const sample = run.files.slice(0, 10).map((file) => new File([file.blob], file.filename, { type: file.mimeType }));
         setCanShare(run.files.length <= 10 && window.matchMedia('(pointer: coarse)').matches && Boolean(navigator.canShare?.({ files: sample })));
     }, [run.files]);
