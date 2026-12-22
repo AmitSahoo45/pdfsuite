@@ -911,11 +911,14 @@ export const readPage = async (page: PdfjsPage, pageIndex: number): Promise<Page
     const bands = arrange(items, body);
     const fillBehind = (box: Box) => {
         const hit = marks.fills.filter((fill) => contains(fill, box, 0) && fill.right - fill.left > (box.right - box.left) * 0.6).pop();
-        return hit && !/^#f[c-f]f[c-f]f[c-f]$/i.test(hit.color) ? hit.color : undefined;
+        return hit && !/^#f[c-f]f[c-f]f[c-f]$/i.test(hit.color) ? hit : undefined;
     };
     for (const block of bands.flatMap((band) => band.columns.flat())) {
-        if (block.kind === 'paragraph') block.fill = fillBehind(block.box);
-        if (block.kind === 'table') for (const cell of block.rows.flat()) if (cell) cell.fill = fillBehind(cell.runs.length > 0 ? union(cell.runs) : cell.box);
+        if (block.kind === 'paragraph') {
+            const behind = fillBehind(block.box);
+            if (behind) { block.fill = behind.color; block.fillBox = { left: behind.left, top: behind.top, right: behind.right, bottom: behind.bottom }; }
+        }
+        if (block.kind === 'table') for (const cell of block.rows.flat()) if (cell) cell.fill = fillBehind(cell.runs.length > 0 ? union(cell.runs) : cell.box)?.color;
     }
     return {
         pageIndex, width: viewport.width, height: viewport.height, bands, header: [], footer: [], rotated,

@@ -48,6 +48,8 @@ export interface ParagraphBlock {
     size: number;
     /** Colour of the filled box behind the text. */
     fill?: string;
+    /** That filled box. */
+    fillBox?: Box;
 }
 
 export interface TableCell {
@@ -92,4 +94,6 @@ export interface PageContent {
     /** Text drawn at an angle, such as stamps and side notes. */
     rotated: TextRun[];
     characters: number;
+    /** Every line of the page, also those inside figures. */
+    lines?: TextLine[];
 }

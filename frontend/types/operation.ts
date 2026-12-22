@@ -47,3 +47,6 @@ export type Operation<Options> = (
 
 /** Tools whose work is a pure function of files and options, so it can run in a worker and in a workflow. */
 export type OperationId = Exclude<ToolId, 'summarize' | 'translate' | 'html-to-pdf'>;
+
+/** Everything the worker can do. The last two are steps of Summarize and Translate. */
+export type JobId = OperationId | 'document-text' | 'write-translation';

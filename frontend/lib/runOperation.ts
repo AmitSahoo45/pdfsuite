@@ -1,10 +1,10 @@
-import type { OperationContext, OperationFile, OperationId, OperationResult } from '@/types/operation';
+import type { JobId, OperationContext, OperationFile, OperationResult } from '@/types/operation';
 import type { RunReply, RunRequest } from '@/types/runner';
 
 const aborted = () => new DOMException('Stopped', 'AbortError');
 
 /** Runs a tool in its own worker, so the page stays responsive and a cancel takes effect at once. */
-export const runOperation = (id: OperationId, files: OperationFile[], options: unknown, { signal, onProgress }: OperationContext): Promise<OperationResult> =>
+export const runOperation = (id: JobId, files: OperationFile[], options: unknown, { signal, onProgress }: OperationContext): Promise<OperationResult> =>
     new Promise((resolve, reject) => {
         if (signal?.aborted) { reject(aborted()); return; }
         const worker = new Worker(new URL('../worker/operation.worker.ts', import.meta.url));

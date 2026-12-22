@@ -1,5 +1,7 @@
 import type { ComponentType } from 'react';
 
+import type { OperationContext, OperationFile, OperationResult } from './operation';
+
 export type ToolFileStatus = 'reading' | 'ready' | 'locked' | 'broken';
 
 export interface ToolFile {
@@ -62,8 +64,12 @@ export interface ToolUi<Options> {
     wide?: boolean;
     /** Last changes before a run, such as passwords by file index. */
     prepare?: (options: Options, files: ToolFile[]) => object | Promise<object>;
+    /** Replaces the usual run in the worker, for tools that also use an AI. */
+    run?: (files: OperationFile[], options: Options, context: OperationContext) => Promise<OperationResult>;
     /** More ways to add files, on the empty sheet. */
     Start?: ComponentType<{ add: (files: File[]) => void }>;
     /** Shown above the files that were made. */
     Details?: ComponentType<{ details: unknown; files: ToolFile[] }>;
+    /** The details are the result; the files only hold a copy. */
+    detailsFirst?: boolean;
 }

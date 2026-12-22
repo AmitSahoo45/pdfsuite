@@ -1,7 +1,7 @@
-import type { OperationFile, OperationId, OperationProgress, OperationResult } from './operation';
+import type { JobId, OperationFile, OperationProgress, OperationResult } from './operation';
 
 export interface RunRequest {
-    id: OperationId;
+    id: JobId;
     files: OperationFile[];
     options: unknown;
 }

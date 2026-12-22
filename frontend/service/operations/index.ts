@@ -1,9 +1,9 @@
-import type { Operation, OperationId } from '@/types/operation';
+import type { JobId, Operation } from '@/types/operation';
 
 type Loader = () => Promise<{ run: Operation<never> }>;
 
 /** Each operation is its own chunk, so a tool loads only the engines it needs. */
-const LOADERS: Record<OperationId, Loader> = {
+const LOADERS: Record<JobId, Loader> = {
     merge: () => import('./merge'),
     split: () => import('./split'),
     organize: () => import('./organize'),
@@ -32,6 +32,8 @@ const LOADERS: Record<OperationId, Loader> = {
     forms: () => import('./forms'),
     watermark: () => import('./watermark'),
     compare: () => import('./compare'),
+    'document-text': () => import('./document-text'),
+    'write-translation': () => import('./write-translation'),
 };
 
-export const loadOperation = async (id: OperationId): Promise<Operation<unknown>> => (await LOADERS[id]()).run as Operation<unknown>;
+export const loadOperation = async (id: JobId): Promise<Operation<unknown>> => (await LOADERS[id]()).run as Operation<unknown>;

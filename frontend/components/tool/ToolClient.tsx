@@ -16,6 +16,9 @@ const SPECIAL: Partial<Record<ToolId, ComponentType>> = {
     'scan-to-pdf': dynamic(() => import('./tools/scan')),
     compare: dynamic(() => import('./tools/compare')),
     redact: dynamic(() => import('./tools/redact')),
+    summarize: dynamic(() => import('./tools/summarize')),
+    translate: dynamic(() => import('./tools/translate')),
+    'html-to-pdf': dynamic(() => import('./tools/html'), { ssr: false, loading: () => <div className="min-h-[34rem] max-w-4xl bg-sheet" /> }),
 };
 
 const Simple = dynamic(async () => {

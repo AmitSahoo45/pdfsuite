@@ -68,7 +68,7 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
     const run = () => {
         if (problem) return;
         const inputs = files.map(({ name, blob, rotation }) => ({ name, blob, rotation }));
-        void start(async (context) => runOperation(tool.id as OperationId, inputs, ui.prepare ? await ui.prepare(options, files) : options, context), files.reduce((sum, file) => sum + file.size, 0));
+        void start(async (context) => (ui.run ? ui.run(inputs, options, context) : runOperation(tool.id as OperationId, inputs, ui.prepare ? await ui.prepare(options, files) : options, context)), files.reduce((sum, file) => sum + file.size, 0));
         window.scrollTo({ top: 0 });
     };
     const restart = () => {
@@ -87,7 +87,7 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
             {!working && <DropSheet tool={tool} onOpen={actions.open} isDragActive={isDragActive}>{Start && <Start add={actions.add} />}</DropSheet>}
             {working && state.phase === 'running' && <RunningView id={tool.id} progress={state.progress} onCancel={cancel} />}
             {working && state.phase === 'done' && (
-                <ResultView tool={tool} run={state.run} onAgain={reset} onRestart={restart}>
+                <ResultView tool={tool} run={state.run} onAgain={reset} onRestart={restart} childrenFirst={ui.detailsFirst}>
                     {Details && <Details details={state.run.details} files={files} />}
                 </ResultView>
             )}

@@ -57,7 +57,6 @@ const CASES = {
     'word-to-pdf': { files: [f.letter], check: says('Harbour rules') },
     'powerpoint-to-pdf': { files: [f.deck], check: says('Harbour rules') },
     'excel-to-pdf': { files: [f.sheet], check: says('Pilot') },
-    'html-to-pdf': { files: [f.web], check: says('The harbour office opens at eight.') },
     'scan-to-pdf': { files: [f.photo], check: pages(1) },
     'edit-pdf': { files: [f.report], before: [(page) => press(page, 'Add text'), drag([0.2, 0.4], [0.6, 0.45]), (page) => page.keyboard.type('Added by hand')], check: says('Added by hand') },
     'sign-pdf': {
@@ -75,12 +74,40 @@ const CASES = {
     'compare-pdf': { files: [f.report, f.report2], check: async (files, page) => { expect(await pagesOf(files[0]) === 3, 'wrong pages'); expect((await page.$eval('#main', (node) => node.textContent)).includes('differences'), 'no list of differences'); } },
 };
 
+/** Stand-ins for the AI models of Chrome, which a headless browser does not have. */
+const fakeModels = () => {
+    const create = (made) => async (options) => { options.monitor?.({ addEventListener: (_type, listener) => listener({ loaded: 1 }) }); return made; };
+    globalThis.Translator = { availability: async () => 'downloadable', create: create({ translate: async (text) => text.replace(/\p{L}+/gu, 'wort') }) };
+    globalThis.Summarizer = { availability: async () => 'available', create: async (options) => create({ summarize: async () => (options.type === 'tldr' ? 'Rules of the harbour.' : '* The office opens at eight.\n* Permits cost money.') })(options) };
+};
+CASES['translate-pdf'] = { files: [f.report], models: true, before: [async (page) => { await page.waitForSelector('#main select'); await page.waitForFunction(() => document.querySelector('#main select').value === 'en'); await page.select('#main div:nth-child(2) > select', 'de'); }], check: says('wort wort') };
+CASES['summarize-pdf'] = { files: [f.report], models: true, check: async ([file], page) => { expect(file.bytes.toString().includes('- The office opens at eight. (page'), file.bytes.toString()); expect((await page.$eval('#main', (node) => node.textContent)).includes('Rules of the harbour.'), 'no summary on the page'); } };
+
 const browser = await launch();
 let failed = 0;
-for (const [slug, { files, before = [], check }] of Object.entries(CASES)) {
+if (only.length === 0 || only.includes('html-to-pdf')) {
+    const page = await open(browser, 'html-to-pdf');
+    try {
+        await type('#main input[inputmode=url]', 'http://localhost:3000')(page);
+        await press(page, 'Save as PDF');
+        const refused = await result(page);
+        expect(!refused.ok, 'opened a private address');
+        page.problems.length = 0;
+        await press(page, 'HTML file');
+        await addFiles(page, [f.web]);
+        await page.waitForFunction(() => document.querySelector('#main iframe')?.contentDocument?.body?.textContent.includes('The harbour office opens at eight.'));
+        await page.evaluate(() => { document.querySelector('#main iframe').contentWindow.print = () => { globalThis.printed = document.title; }; });
+        await press(page, 'Save as PDF');
+        expect(await page.evaluate(() => globalThis.printed), 'did not print');
+        expect(page.problems.length === 0, page.problems.join('; '));
+        console.log('ok    html-to-pdf');
+    } catch (error) { failed += 1; console.log(`FAIL  html-to-pdf: ${error.message}`); }
+    await page.close();
+}
+for (const [slug, { files, models, before = [], check }] of Object.entries(CASES)) {
     if (only.length > 0 && !only.includes(slug)) continue;
     const started = Date.now();
-    const page = await open(browser, slug);
+    const page = await open(browser, slug, { start: models && fakeModels });
     try {
         await addFiles(page, files);
         await page.waitForSelector('#run-hint', { timeout: 60_000 });

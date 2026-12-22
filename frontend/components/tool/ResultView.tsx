@@ -74,9 +74,10 @@ interface ResultViewProps {
     onAgain: () => void;
     onRestart: () => void;
     children?: ReactNode;
+    childrenFirst?: boolean;
 }
 
-const ResultView = ({ tool, run, onAgain, onRestart, children }: ResultViewProps) => {
+const ResultView = ({ tool, run, onAgain, onRestart, children, childrenFirst = false }: ResultViewProps) => {
     const router = useRouter();
     const heading = useRef<HTMLHeadingElement>(null);
     const [names, setNames] = useState(() => run.files.map(({ filename }) => filename.replace(/\.[^.]+$/, '')));
@@ -119,6 +120,7 @@ const ResultView = ({ tool, run, onAgain, onRestart, children }: ResultViewProps
     return (
         <div className="grid gap-6 text-ink lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div className="min-w-0 space-y-6">
+                {childrenFirst && children}
                 <section className="bg-sheet p-5 sm:p-8">
                     <h2 ref={heading} tabIndex={-1} className="type-title text-3xl outline-none">{single ? 'Your file is ready' : `${count(files.length, 'file')} ready`}</h2>
                     {run.facts.length > 0 && (
@@ -166,7 +168,7 @@ const ResultView = ({ tool, run, onAgain, onRestart, children }: ResultViewProps
                     )}
                     {canShare && <Button look="secondary" className="mt-4" onClick={() => navigator.share({ files: asFiles() }).catch(() => { /* closed by the user */ })}><Share2 className="size-5" aria-hidden="true" />Share</Button>}
                 </section>
-                {children}
+                {!childrenFirst && children}
             </div>
 
             <aside className="space-y-6">

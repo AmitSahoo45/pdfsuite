@@ -8,10 +8,11 @@ const CHROME = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Applica
 export const launch = () => puppeteer.launch({ executablePath: CHROME, headless: true, protocolTimeout: 600_000, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 
 /** Opens a page and collects everything that went wrong on it. */
-export const open = async (browser, path, { width = 1360, height = 900, dark = false } = {}) => {
+export const open = async (browser, path, { width = 1360, height = 900, dark = false, start } = {}) => {
     const page = await browser.newPage();
     await page.setViewport({ width, height });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
+    if (start) await page.evaluateOnNewDocument(start);
     page.problems = [];
     page.on('pageerror', (error) => page.problems.push(`error: ${error.message}`));
     page.on('console', (message) => { if (message.type() === 'error') page.problems.push(`console: ${message.text()}`); });
