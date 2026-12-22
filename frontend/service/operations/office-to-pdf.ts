@@ -3,17 +3,9 @@ import { csvToXlsx, fitWorkbook, scriptsInFile, type SheetFit } from '@/lib/offi
 import type { OperationContext, OperationFile, OperationResult } from '@/types/operation';
 
 import { eachFile, pdfOutput, readBytes } from './shared';
+import { type OfficeOptions, type ExcelOptions, type PowerpointOptions } from './options';
 
-export interface OfficeOptions {
-    /** Save in the archive format PDF/A-2b. */
-    archive: boolean;
-}
-
-export interface ExcelOptions extends OfficeOptions, SheetFit { }
-
-export interface PowerpointOptions extends OfficeOptions {
-    notes: boolean;
-}
+export { type OfficeOptions, type ExcelOptions, type PowerpointOptions } from './options';
 
 const filterOf = (archive: boolean, notes = false): string => JSON.stringify({
     ExportBookmarks: { type: 'boolean', value: 'true' },

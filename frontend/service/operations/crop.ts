@@ -2,21 +2,9 @@ import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageRotation, pagesFromRange, pdfOutput, readBytes, visibleBox } from './shared';
+import { type CropArea, type CropOptions } from './options';
 
-/** The part of the page to keep, as fractions of the page as it is shown, from its top left corner. */
-export interface CropArea {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-}
-
-export interface CropOptions {
-    area: CropArea;
-    ranges: string;
-    /** Different areas for single pages, by page index. */
-    perPage?: Record<number, CropArea>;
-}
+export { type CropArea, type CropOptions } from './options';
 
 /** Turns an area on the displayed page into fractions of the unrotated page, from its bottom left corner. */
 export const areaToUnrotated = ({ x, y, width, height }: CropArea, rotation: number): CropArea => {

@@ -13,15 +13,9 @@ import type { Box, FigureBlock, LayoutBlock, PageContent, ParagraphBlock, TableB
 import type { Operation } from '@/types/operation';
 
 import { baseNameOf, eachFile, pagesFromRange, readBytes } from './shared';
+import { type PdfToWordOptions } from './options';
 
-export interface PdfToWordOptions {
-    ranges: string;
-    /** `pages` starts a new page where the PDF does; `flow` lets the text run on. */
-    layout: 'pages' | 'flow';
-    images: boolean;
-}
-
-export const DEFAULT_PDF_TO_WORD_OPTIONS: PdfToWordOptions = { ranges: '', layout: 'pages', images: true };
+export { DEFAULT_PDF_TO_WORD_OPTIONS, type PdfToWordOptions } from './options';
 
 export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 

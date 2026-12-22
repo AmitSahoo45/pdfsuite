@@ -9,16 +9,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pdfOutput, readBytes } from './shared';
+import { type CompressLevel, type CompressOptions } from './options';
 
-export type CompressLevel = 'light' | 'balanced' | 'strong';
-
-export interface CompressOptions {
-    level: CompressLevel;
-    /** When set, quality goes down step by step until the file fits. */
-    targetKilobytes: number | null;
-}
-
-export const DEFAULT_COMPRESS_OPTIONS: CompressOptions = { level: 'balanced', targetKilobytes: null };
+export { DEFAULT_COMPRESS_OPTIONS, type CompressLevel, type CompressOptions } from './options';
 
 interface ImageQuality {
     dpi: number;

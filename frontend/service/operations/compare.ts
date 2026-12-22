@@ -10,15 +10,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
 import { baseNameOf, pageLayoutsOf, readBytes } from './shared';
+import { type CompareOptions } from './options';
 
-export interface CompareOptions {
-    ignoreCase: boolean;
-    ignorePunctuation: boolean;
-    /** Also look for differences in pictures and layout. */
-    visual: boolean;
-}
-
-export const DEFAULT_COMPARE_OPTIONS: CompareOptions = { ignoreCase: false, ignorePunctuation: false, visual: true };
+export { DEFAULT_COMPARE_OPTIONS, type CompareOptions } from './options';
 
 /** Fractions of the displayed page, from the top left. */
 export interface ChangeBox {

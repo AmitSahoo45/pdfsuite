@@ -7,16 +7,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation, OperationFile } from '@/types/operation';
 
 import { baseNameOf, messageOf, readBytes } from './shared';
+import { type ScanOptions } from './options';
 
-export interface ScanOptions {
-    /** Corners set by hand, by file index. Others are found automatically. */
-    corners: Record<number, Corners>;
-    filter: ScanFilter;
-    pageSize: 'a4' | 'letter' | 'fit';
-    filename: string;
-}
-
-export const DEFAULT_SCAN_OPTIONS: ScanOptions = { corners: {}, filter: 'color', pageSize: 'a4', filename: 'scan' };
+export { DEFAULT_SCAN_OPTIONS, type ScanOptions } from './options';
 
 const SIZES = { a4: [595.28, 841.89], letter: [612, 792] } as const;
 

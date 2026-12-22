@@ -1,6 +1,7 @@
 import { PDFDocument, type PDFPage } from 'pdf-lib';
 
 import { getPdfBaseName, expandRangesToPageIndices, parsePageRanges } from '@/lib/splitUtils';
+import { uniqueNames } from '@/lib/uniqueNames';
 import { isAbortError, throwIfAborted } from '@/service/processing';
 import type { PageLayout } from '@/types/editOverlay';
 import type { OperationContext, OperationFile, OperationOutput, OperationResult } from '@/types/operation';
@@ -20,20 +21,6 @@ export const pdfOutput = (sourceName: string, suffix: string, bytes: Uint8Array)
 
 export const messageOf = (error: unknown, fallback = 'This file could not be processed.'): string =>
     error instanceof Error && error.message ? error.message : fallback;
-
-/** Two files with the same name would overwrite each other in a ZIP or a download folder. */
-export const uniqueNames = (outputs: OperationOutput[]): OperationOutput[] => {
-    const taken = new Set<string>();
-    return outputs.map((output) => {
-        const dot = output.filename.lastIndexOf('.');
-        const stem = dot > 0 ? output.filename.slice(0, dot) : output.filename;
-        const extension = dot > 0 ? output.filename.slice(dot) : '';
-        let filename = output.filename;
-        for (let copy = 2; taken.has(filename.toLowerCase()); copy += 1) filename = `${stem} (${copy})${extension}`;
-        taken.add(filename.toLowerCase());
-        return filename === output.filename ? output : { ...output, filename };
-    });
-};
 
 /**
  * Runs `work` on each file. A file that fails becomes a warning, so one bad file does not lose the

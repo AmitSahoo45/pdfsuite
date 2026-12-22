@@ -6,18 +6,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation, OperationOutput } from '@/types/operation';
 
 import { baseNameOf, eachFile, pagesFromRange, readBytes } from './shared';
+import { type PdfToImageOptions } from './options';
 
-export interface PdfToImageOptions {
-    /** Whole pages, or the pictures inside them. */
-    mode: 'pages' | 'pictures';
-    format: 'jpg' | 'png' | 'webp';
-    dpi: number;
-    quality: number;
-    ranges: string;
-    transparent: boolean;
-}
-
-export const DEFAULT_PDF_TO_IMAGE_OPTIONS: PdfToImageOptions = { mode: 'pages', format: 'jpg', dpi: 150, quality: 0.9, ranges: '', transparent: false };
+export { DEFAULT_PDF_TO_IMAGE_OPTIONS, type PdfToImageOptions } from './options';
 
 const MIME: Record<PdfToImageOptions['format'], ImageFormat> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 

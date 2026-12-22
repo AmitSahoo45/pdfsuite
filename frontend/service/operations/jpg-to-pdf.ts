@@ -2,9 +2,9 @@ import type { ImageFileMeta, ImageToPdfOptions } from '@/types/imageToPdf';
 import { DEFAULT_IMAGE_TO_PDF_OPTIONS } from '@/types/imageToPdf';
 import { convertImageFilesToPdf } from '@/service/imageToPdfService';
 import type { Operation } from '@/types/operation';
+import { type JpgToPdfOptions } from './options';
 
-export type JpgToPdfOptions = ImageToPdfOptions;
-export const DEFAULT_JPG_TO_PDF_OPTIONS: JpgToPdfOptions = { ...DEFAULT_IMAGE_TO_PDF_OPTIONS };
+export { DEFAULT_JPG_TO_PDF_OPTIONS, type JpgToPdfOptions } from './options';
 
 export const run: Operation<JpgToPdfOptions> = async (files, options, { signal, onProgress }) => {
     const { outputs, warnings } = await convertImageFilesToPdf({

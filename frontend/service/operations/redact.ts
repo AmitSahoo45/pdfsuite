@@ -12,29 +12,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageLayoutsOf, pdfOutput, readBytes } from './shared';
+import { type RedactArea, type RedactOptions } from './options';
 
-export interface RedactArea {
-    page: number;
-    /** Fractions of the displayed page, from the top left. */
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-}
-
-export interface RedactOptions {
-    /** Areas drawn by hand, by file index. */
-    areas: Record<number, RedactArea[]>;
-    terms: string[];
-    patterns: PatternId[];
-    matchCase: boolean;
-    wholeWords: boolean;
-    color: string;
-    /** Remove title, author, comments, attachments and other hidden data as well. */
-    cleanHidden: boolean;
-}
-
-export const DEFAULT_REDACT_OPTIONS: RedactOptions = { areas: {}, terms: [], patterns: [], matchCase: false, wholeWords: false, color: '#000000', cleanHidden: true };
+export { DEFAULT_REDACT_OPTIONS, type RedactArea, type RedactOptions } from './options';
 
 const DPI = 200;
 

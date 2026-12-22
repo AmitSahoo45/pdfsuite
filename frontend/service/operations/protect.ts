@@ -2,18 +2,9 @@ import { runQpdf } from '@/lib/qpdf';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pdfOutput, readBytes } from './shared';
+import { type ProtectOptions } from './options';
 
-export interface ProtectOptions {
-    /** Needed to open the file. Empty when only restrictions are wanted. */
-    password: string;
-    /** Needed to change the restrictions. A random one is used when empty. */
-    ownerPassword: string;
-    allowPrint: boolean;
-    allowCopy: boolean;
-    allowEdit: boolean;
-}
-
-export const DEFAULT_PROTECT_OPTIONS: ProtectOptions = { password: '', ownerPassword: '', allowPrint: true, allowCopy: true, allowEdit: true };
+export { DEFAULT_PROTECT_OPTIONS, type ProtectOptions } from './options';
 
 const randomPassword = (): string =>
     Array.from(crypto.getRandomValues(new Uint8Array(18)), (byte) => (byte % 36).toString(36)).join('');

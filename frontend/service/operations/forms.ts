@@ -9,30 +9,9 @@ import { scriptFontPath, scriptsIn } from '@/lib/scriptFonts';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageLayoutsOf, pdfOutput, readBytes } from './shared';
+import { type FormsOptions } from './options';
 
-export interface NewField {
-    kind: 'text' | 'checkbox' | 'dropdown' | 'radio';
-    name: string;
-    page: number;
-    /** Fractions of the displayed page, from the top left. */
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    options?: string[];
-    multiline?: boolean;
-    required?: boolean;
-    value?: FieldValue;
-}
-
-export interface FormsOptions {
-    values: Record<string, FieldValue>;
-    add: NewField[];
-    /** Turn the form into normal page content that nobody can change. */
-    flatten: boolean;
-}
-
-export const DEFAULT_FORMS_OPTIONS: FormsOptions = { values: {}, add: [], flatten: false };
+export { DEFAULT_FORMS_OPTIONS, type NewField, type FormsOptions } from './options';
 
 /** Helvetica when it has every letter, otherwise a font for the script that is used. */
 const fontPicker = (doc: PDFDocument) => {

@@ -3,11 +3,9 @@ import { UnlockPdfError, unlockPdfBytes } from '@/service/pdfUnlockService';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pdfOutput, readBytes } from './shared';
+import { type UnlockOptions } from './options';
 
-export interface UnlockOptions {
-    /** By file index. Files with restrictions only need none. */
-    passwords: Record<number, string>;
-}
+export { type UnlockOptions } from './options';
 
 /** qpdf keeps everything else in the file as it was; the pdf-lib route is the fallback. */
 export const decryptPdf = async (bytes: Uint8Array, password = ''): Promise<Uint8Array> => {

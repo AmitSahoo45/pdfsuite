@@ -5,18 +5,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
 import { pageRotation, pdfOutput, readBytes, visibleBox } from './shared';
+import { type OrganizeOptions } from './options';
 
-export interface OrganizePage {
-    /** Index of the source file, or null for an empty page. */
-    file: number | null;
-    page: number;
-    /** Degrees added to the page's own rotation. */
-    rotation: number;
-}
-
-export interface OrganizeOptions {
-    pages: OrganizePage[];
-}
+export { type OrganizePage, type OrganizeOptions } from './options';
 
 export const run: Operation<OrganizeOptions> = async (files, { pages }, { signal, onProgress }) => {
     if (pages.length === 0) throw new Error('Keep at least one page.');

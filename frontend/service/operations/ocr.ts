@@ -9,23 +9,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
 import { baseNameOf, eachFile, pageLayoutsOf, pagesFromRange, pdfOutput, readBytes } from './shared';
+import { OCR_LANGUAGES, type OcrLanguage, type OcrOptions } from './options';
 
-export const OCR_LANGUAGES = {
-    eng: 'English', hin: 'Hindi', spa: 'Spanish', fra: 'French', deu: 'German', ita: 'Italian', por: 'Portuguese', rus: 'Russian',
-    ara: 'Arabic', ben: 'Bengali', tam: 'Tamil', chi_sim: 'Chinese (simplified)', jpn: 'Japanese', kor: 'Korean',
-} as const;
-
-export type OcrLanguage = keyof typeof OCR_LANGUAGES;
-
-export interface OcrOptions {
-    languages: OcrLanguage[];
-    ranges: string;
-    output: 'pdf' | 'text';
-    /** Read pages that already have text again. */
-    redo: boolean;
-}
-
-export const DEFAULT_OCR_OPTIONS: OcrOptions = { languages: ['eng'], ranges: '', output: 'pdf', redo: false };
+export { OCR_LANGUAGES, DEFAULT_OCR_OPTIONS, type OcrLanguage, type OcrOptions } from './options';
 
 export interface RecognizedPage {
     words: PlacedWord[];

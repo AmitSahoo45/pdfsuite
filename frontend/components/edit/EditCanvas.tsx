@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef } from 'react';
 
+import OverlayShape from '@/components/edit/OverlayShape';
 import type { Point } from '@/lib/editCoords';
-import { TEXT_LINE_HEIGHT, wrapOverlayContent } from '@/lib/editTextWrap';
 import {
     getOverlayBounds,
     hitTestOverlay,
@@ -96,7 +96,7 @@ const createDrawOverlay = (
             y2: end.y,
             rotation: 0,
             opacity: 1,
-            stroke: '#111827',
+            stroke: '#000000',
             strokeWidth: 2,
         };
     }
@@ -114,7 +114,7 @@ const createDrawOverlay = (
             opacity: 1,
             content: 'Text',
             fontSize: 16,
-            color: '#111827',
+            color: '#000000',
             align: 'left',
             bold: false,
         };
@@ -134,7 +134,7 @@ const createDrawOverlay = (
             height: Math.max(8, height),
             rotation: 0,
             opacity: 1,
-            stroke: '#111827',
+            stroke: '#000000',
             fill: null,
             strokeWidth: 2,
         };
@@ -168,161 +168,6 @@ const createDrawOverlay = (
             opacity: 1,
             color: WHITEOUT_DEFAULT_COLOR,
         };
-    }
-
-    return null;
-};
-
-const OverlayShape: React.FC<{
-    overlay: OverlayObject;
-    imageUrls: Record<string, string>;
-    selected: boolean;
-}> = ({ overlay, imageUrls, selected }) => {
-    const common = {
-        opacity: overlay.opacity,
-        transform: overlay.rotation
-            ? `rotate(${overlay.rotation} ${getOverlayBounds(overlay).x + (getOverlayBounds(overlay).width / 2)} ${getOverlayBounds(overlay).y + (getOverlayBounds(overlay).height / 2)})`
-            : undefined,
-    };
-
-    if (overlay.kind === 'text') {
-        return (
-            <g {...common}>
-                <rect
-                    x={overlay.x}
-                    y={overlay.y}
-                    width={overlay.width}
-                    height={overlay.height}
-                    fill={selected ? 'rgba(239,68,68,0.06)' : 'transparent'}
-                    stroke={selected ? '#ef4444' : 'transparent'}
-                />
-                <text
-                    fill={overlay.color}
-                    fontSize={overlay.fontSize}
-                    fontWeight={overlay.bold ? 700 : 400}
-                    fontFamily="Noto Sans, Montserrat, sans-serif"
-                    textAnchor={overlay.align === 'center' ? 'middle' : overlay.align === 'right' ? 'end' : 'start'}
-                >
-                    {wrapOverlayContent(overlay.content || 'Text', overlay.width, overlay.fontSize, overlay.bold).map((line, index) => {
-                        const x = overlay.align === 'center'
-                            ? overlay.x + overlay.width / 2
-                            : overlay.align === 'right'
-                                ? overlay.x + overlay.width - 4
-                                : overlay.x + 4;
-                        return (
-                            <tspan
-                                key={`${overlay.id}-${index}`}
-                                x={x}
-                                y={overlay.y + overlay.fontSize + (index * overlay.fontSize * TEXT_LINE_HEIGHT)}
-                            >
-                                {line}
-                            </tspan>
-                        );
-                    })}
-                </text>
-            </g>
-        );
-    }
-
-    if (overlay.kind === 'image') {
-        const href = imageUrls[overlay.imageId];
-        if (!href)
-            return null;
-        return (
-            <image
-                href={href}
-                x={overlay.x}
-                y={overlay.y}
-                width={overlay.width}
-                height={overlay.height}
-                opacity={overlay.opacity}
-                transform={common.transform}
-            />
-        );
-    }
-
-    if (overlay.kind === 'rect') {
-        return (
-            <rect
-                x={overlay.x}
-                y={overlay.y}
-                width={overlay.width}
-                height={overlay.height}
-                fill={overlay.fill || 'none'}
-                stroke={overlay.stroke}
-                strokeWidth={overlay.strokeWidth}
-                {...common}
-            />
-        );
-    }
-
-    if (overlay.kind === 'ellipse') {
-        return (
-            <ellipse
-                cx={overlay.x + overlay.width / 2}
-                cy={overlay.y + overlay.height / 2}
-                rx={overlay.width / 2}
-                ry={overlay.height / 2}
-                fill={overlay.fill || 'none'}
-                stroke={overlay.stroke}
-                strokeWidth={overlay.strokeWidth}
-                {...common}
-            />
-        );
-    }
-
-    if (overlay.kind === 'line' || overlay.kind === 'arrow') {
-        const markerId = `arrow-${overlay.id}`;
-        return (
-            <g opacity={overlay.opacity}>
-                {overlay.kind === 'arrow' && (
-                    <defs>
-                        <marker id={markerId} markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                            <polygon points="0 0, 8 3, 0 6" fill={overlay.stroke} />
-                        </marker>
-                    </defs>
-                )}
-                <line
-                    x1={overlay.x1}
-                    y1={overlay.y1}
-                    x2={overlay.x2}
-                    y2={overlay.y2}
-                    stroke={overlay.stroke}
-                    strokeWidth={overlay.strokeWidth}
-                    strokeLinecap="round"
-                    markerEnd={overlay.kind === 'arrow' ? `url(#${markerId})` : undefined}
-                />
-            </g>
-        );
-    }
-
-    if (overlay.kind === 'ink') {
-        const d = overlay.points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x} ${point.y}`).join(' ');
-        return (
-            <path
-                d={d}
-                fill="none"
-                stroke={overlay.stroke}
-                strokeWidth={overlay.strokeWidth}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={overlay.opacity}
-            />
-        );
-    }
-
-    if (overlay.kind === 'highlight' || overlay.kind === 'whiteout') {
-        return (
-            <rect
-                x={overlay.x}
-                y={overlay.y}
-                width={overlay.width}
-                height={overlay.height}
-                fill={overlay.color}
-                opacity={overlay.opacity}
-                transform={common.transform}
-            />
-        );
     }
 
     return null;
@@ -375,7 +220,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
 
     if (!layout) {
         return (
-            <div className="flex flex-1 items-center justify-center text-sm text-gray-400">
+            <div className="flex flex-1 items-center justify-center text-sm text-on-band">
                 Loading page...
             </div>
         );
@@ -431,7 +276,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                 points: [point],
                 rotation: 0,
                 opacity: 1,
-                stroke: '#111827',
+                stroke: '#000000',
                 strokeWidth: 2,
             };
             onCaptureHistory();
@@ -564,9 +409,9 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     const cursor = tool === 'select' ? 'default' : 'crosshair';
 
     return (
-        <div className="relative flex-1 overflow-auto bg-stone-100">
+        <div className="relative flex-1 overflow-auto ">
             <div
-                className="relative mx-auto my-4 shadow-lg"
+                className="relative mx-auto my-4"
                 style={{ width: layout.width * zoom, height: layout.height * zoom }}
             >
                 <canvas ref={canvasRef} className="absolute inset-0 h-full w-full bg-white" />
@@ -597,7 +442,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                                 width={selectedBounds.width}
                                 height={selectedBounds.height}
                                 fill="none"
-                                stroke="#ef4444"
+                                stroke="#1f49ff"
                                 strokeDasharray="4 3"
                                 pointerEvents="none"
                             />
@@ -621,7 +466,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                                         width={HANDLE_SIZE}
                                         height={HANDLE_SIZE}
                                         fill="#fff"
-                                        stroke="#ef4444"
+                                        stroke="#1f49ff"
                                         style={{ cursor: `${handle}-resize` }}
                                     />
                                 );
@@ -632,7 +477,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
 
                 {editingTextId && selected?.kind === 'text' && selected.id === editingTextId && (
                     <textarea
-                        className="absolute resize-none border border-red-400 bg-white/90 p-1 text-gray-900 outline-none"
+                        className="absolute resize-none border border-2 border-[#1f49ff] bg-white/90 p-1 text-black outline-none"
                         style={{
                             left: selected.x * zoom,
                             top: selected.y * zoom,

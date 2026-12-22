@@ -7,16 +7,9 @@ import type { TableBlock } from '@/types/pdfLayout';
 import type { Operation } from '@/types/operation';
 
 import { baseNameOf, eachFile, pagesFromRange, readBytes } from './shared';
+import { type PdfToExcelOptions } from './options';
 
-export interface PdfToExcelOptions {
-    ranges: string;
-    /** `tables`: one sheet per table, joined across pages. `pages`: one sheet per page with all text. */
-    layout: 'tables' | 'pages';
-    /** Turn printed numbers and dates into values Excel can calculate with. */
-    numbers: boolean;
-}
-
-export const DEFAULT_PDF_TO_EXCEL_OPTIONS: PdfToExcelOptions = { ranges: '', layout: 'tables', numbers: true };
+export { DEFAULT_PDF_TO_EXCEL_OPTIONS, type PdfToExcelOptions } from './options';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 

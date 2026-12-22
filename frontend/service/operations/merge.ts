@@ -4,14 +4,9 @@ import { mergePdfFiles } from '@/service/pdfMergeService';
 import type { Operation } from '@/types/operation';
 
 import { PDF_MIME, baseNameOf } from './shared';
+import { type MergeOptions } from './options';
 
-export interface MergeOptions {
-    /** One bookmark per source file, so a long result stays easy to navigate. */
-    bookmarks: boolean;
-    filename?: string;
-}
-
-export const DEFAULT_MERGE_OPTIONS: MergeOptions = { bookmarks: true };
+export { DEFAULT_MERGE_OPTIONS, type MergeOptions } from './options';
 
 const addBookmarks = async (bytes: Uint8Array, sections: { title: string; page: number }[]): Promise<Uint8Array> => {
     const doc = await PDFDocument.load(bytes, { updateMetadata: false });

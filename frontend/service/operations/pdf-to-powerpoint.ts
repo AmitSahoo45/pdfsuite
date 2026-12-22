@@ -10,14 +10,9 @@ import type { TextRun } from '@/types/pdfLayout';
 import type { Operation } from '@/types/operation';
 
 import { baseNameOf, eachFile, pagesFromRange, readBytes } from './shared';
+import { type PdfToPowerPointOptions } from './options';
 
-export interface PdfToPowerPointOptions {
-    ranges: string;
-    /** `editable`: real text over the artwork. `picture`: each page as one image, always exact. */
-    mode: 'editable' | 'picture';
-}
-
-export const DEFAULT_PDF_TO_POWERPOINT_OPTIONS: PdfToPowerPointOptions = { ranges: '', mode: 'editable' };
+export { DEFAULT_PDF_TO_POWERPOINT_OPTIONS, type PdfToPowerPointOptions } from './options';
 
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 

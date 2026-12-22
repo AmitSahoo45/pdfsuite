@@ -7,17 +7,9 @@ import type { ParagraphBlock, TableBlock, TextRun } from '@/types/pdfLayout';
 import type { Operation, OperationOutput } from '@/types/operation';
 
 import { baseNameOf, eachFile, pagesFromRange, readBytes } from './shared';
+import { type PdfToMarkdownOptions } from './options';
 
-export interface PdfToMarkdownOptions {
-    ranges: string;
-    /** Save pictures next to the text and link them. */
-    images: boolean;
-    /** Leave running headers, footers and page numbers out. */
-    skipRunningText: boolean;
-    pageMarks: boolean;
-}
-
-export const DEFAULT_PDF_TO_MARKDOWN_OPTIONS: PdfToMarkdownOptions = { ranges: '', images: true, skipRunningText: true, pageMarks: false };
+export { DEFAULT_PDF_TO_MARKDOWN_OPTIONS, type PdfToMarkdownOptions } from './options';
 
 const escape = (text: string): string => text.replace(/([\\`*_[\]<>])/g, '\\$1');
 

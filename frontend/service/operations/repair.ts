@@ -8,8 +8,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pdfOutput, readBytes } from './shared';
+import { type RepairOptions } from './options';
 
-export type RepairOptions = Record<string, never>;
+export { type RepairOptions } from './options';
 
 export interface RepairReport {
     name: string;

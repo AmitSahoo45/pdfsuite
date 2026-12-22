@@ -4,16 +4,9 @@ import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageRotation, pagesFromRange, pdfOutput, readBytes, visibleBox } from './shared';
+import { type RotateOptions } from './options';
 
-export interface RotateOptions {
-    angle: 90 | 180 | 270;
-    which: 'all' | 'portrait' | 'landscape' | 'range';
-    ranges: string;
-    /** Exact turns chosen page by page: file index, page index, degrees. Replaces the settings above. */
-    pages?: Record<number, Record<number, number>>;
-}
-
-export const DEFAULT_ROTATE_OPTIONS: RotateOptions = { angle: 90, which: 'all', ranges: '' };
+export { DEFAULT_ROTATE_OPTIONS, type RotateOptions } from './options';
 
 export const run: Operation<RotateOptions> = (files, options, context) =>
     eachFile(files, context, 'Turning', async (file, index) => {

@@ -11,13 +11,9 @@ import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageLayoutsOf, pdfOutput, readBytes } from './shared';
+import { type PdfToPdfaOptions } from './options';
 
-export interface PdfToPdfaOptions {
-    /** Resolution of pages that have to become pictures. */
-    dpi: number;
-}
-
-export const DEFAULT_PDF_TO_PDFA_OPTIONS: PdfToPdfaOptions = { dpi: 250 };
+export { DEFAULT_PDF_TO_PDFA_OPTIONS, type PdfToPdfaOptions } from './options';
 
 const N = PDFName.of;
 const nameText = (object: PDFObject | undefined) => (object instanceof PDFName ? object.decodeText() : '');

@@ -5,19 +5,12 @@ import { splitPdfFiles } from '@/service/pdfSplitService';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
-import { eachFile, pdfOutput, readBytes, uniqueNames } from './shared';
+import { uniqueNames } from '@/lib/uniqueNames';
 
-export interface SplitOptions {
-    mode: 'range' | 'extract-all' | 'extract-selected' | 'fixed' | 'size';
-    /** "1-3, 7" for `range` and `extract-selected`. */
-    ranges: string;
-    every: number;
-    /** Largest size of each part, for `size`. */
-    maxMegabytes: number;
-    oneFile: boolean;
-}
+import { eachFile, pdfOutput, readBytes } from './shared';
+import { type SplitOptions } from './options';
 
-export const DEFAULT_SPLIT_OPTIONS: SplitOptions = { mode: 'range', ranges: '', every: 1, maxMegabytes: 5, oneFile: false };
+export { DEFAULT_SPLIT_OPTIONS, type SplitOptions } from './options';
 
 const partOf = async (source: PDFDocument, start: number, end: number): Promise<Uint8Array> => {
     const part = await PDFDocument.create();
