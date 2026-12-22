@@ -41,6 +41,7 @@ import {
 } from '@/lib/editTextShaping';
 import { TEXT_LINE_HEIGHT, wrapTextLines } from '@/lib/editTextWrap';
 import { buildEditedFilename, hexToRgb } from '@/lib/editOverlayUtils';
+import { loadAsset } from '@/lib/engineAssets';
 import { fontkit } from '@/lib/fontkit';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { throwIfAborted } from '@/service/processing';
@@ -107,22 +108,11 @@ interface LineRun {
     shaped: ShapedRun | null;
 }
 
-const toUint8Array = (data: Uint8Array | ArrayBuffer): Uint8Array =>
-    data instanceof Uint8Array ? data : new Uint8Array(data);
-
 export const loadEditFonts = async (): Promise<{ regular: Uint8Array; bold: Uint8Array }> => {
     if (fontCache)
         return fontCache;
 
-    const [regularRes, boldRes] = await Promise.all([
-        fetch(FONT_REGULAR_PATH),
-        fetch(FONT_BOLD_PATH),
-    ]);
-    if (!regularRes.ok || !boldRes.ok)
-        throw new Error('Noto Sans font files are missing. Add them under public/fonts.');
-
-    const regular = toUint8Array(await regularRes.arrayBuffer());
-    const bold = toUint8Array(await boldRes.arrayBuffer());
+    const [regular, bold] = await Promise.all([loadAsset(FONT_REGULAR_PATH), loadAsset(FONT_BOLD_PATH)]);
     fontCache = { regular, bold };
     return fontCache;
 };
