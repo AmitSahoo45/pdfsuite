@@ -1,49 +1,54 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next';
 
-const baseSecurityHeaders = [
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains; preload" },
-  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-  { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Everything runs from this origin. Next's inline bootstrap needs 'unsafe-inline';
+// WebAssembly (pdf.js, qpdf, Tesseract, LibreOffice) needs 'wasm-unsafe-eval', and
+// LibreOffice's Emscripten glue builds a few functions with eval.
+const contentSecurityPolicy = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "object-src 'none'",
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "font-src 'self' data: blob:",
+    "connect-src 'self' blob: data:",
+    "worker-src 'self' blob:",
+    "frame-src 'self' blob:",
+].join('; ');
+
+const securityHeaders = [
+    { key: 'X-Frame-Options', value: 'DENY' },
+    { key: 'X-Content-Type-Options', value: 'nosniff' },
+    { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+    { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+    { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains; preload' },
+    // Both are needed for SharedArrayBuffer, which LibreOffice's threads use.
+    { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+    { key: 'Cross-Origin-Embedder-Policy', value: 'require-corp' },
+    { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+    { key: 'X-Permitted-Cross-Domain-Policies', value: 'none' },
+    ...(isProduction ? [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }] : []),
 ];
 
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  "base-uri 'self'",
-  "frame-ancestors 'none'",
-  "form-action 'self'",
-  "object-src 'none'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net",
-  "script-src-elem 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  "connect-src 'self' https://vercel.com https://api.vercel.com https://cdn.jsdelivr.net https://*.blob.vercel-storage.com",
-  "worker-src 'self' blob: https://cdn.jsdelivr.net",
-].join("; ");
-
 const nextConfig: NextConfig = {
-  devIndicators: false,
-  async headers() {
-    const headers = [...baseSecurityHeaders];
-
-    if (process.env.NODE_ENV === "production") {
-      headers.push({
-        key: "Content-Security-Policy",
-        value: contentSecurityPolicy,
-      });
-    }
-
-    return [
-      {
-        source: "/:path*",
-        headers,
-      },
-    ];
-  },
+    devIndicators: false,
+    poweredByHeader: false,
+    serverExternalPackages: ['@sparticuz/chromium', 'puppeteer-core'],
+    outputFileTracingIncludes: {
+        '/api/html-to-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
+    },
+    async headers() {
+        return [
+            { source: '/:path*', headers: securityHeaders },
+            { source: '/vendor/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' }] },
+            { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+        ];
+    },
 };
 
 export default nextConfig;

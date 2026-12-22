@@ -10,7 +10,7 @@ export const protectTool: ToolDefinition = {
     lead: 'Lock a PDF with a password and choose what others may do with it. It uses AES-256 encryption.',
     seoTitle: 'Password-protect a PDF',
     seoDescription: 'Encrypt a PDF with a password using AES-256, right in your browser. The file and the password never leave your device.',
-    keywords: ['password', 'encrypt', 'lock', 'secure', 'restrict', 'permissions'],
+    keywords: ['add password', 'set password', 'password', 'encrypt', 'lock', 'secure', 'restrict', 'permissions'],
     accept: ACCEPT_PDF,
     inputNoun: 'PDFs',
     maxFiles: 20,
