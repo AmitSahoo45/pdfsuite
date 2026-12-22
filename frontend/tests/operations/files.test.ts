@@ -41,7 +41,7 @@ describe('repair', () => {
     it('rebuilds a file whose end is missing', async () => {
         const doc = await PDFDocument.load(await makePdf(['one', 'two']));
         const whole = await doc.save({ useObjectStreams: false });
-        const broken = whole.slice(0, Buffer.from(whole).toString('latin1').lastIndexOf('endobj') - 20);
+        const broken = whole.slice(0, Buffer.from(whole).toString('latin1').lastIndexOf('endobj') + 7);
         const { outputs, details } = await repair.run([asFile(broken)], {}, quiet);
         expect(await textOf(only(outputs))).toEqual(['one', 'two']);
         expect((details as repair.RepairReport[])[0].pages).toBe(2);

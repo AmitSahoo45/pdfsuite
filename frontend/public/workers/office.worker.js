@@ -31,6 +31,8 @@ const fromC = (pointer) => {
     return decoder.decode(M.HEAPU8.slice(pointer, end));
 };
 
+const PDF_OPTIONS = JSON.stringify({ ExportBookmarks: { type: 'boolean', value: 'true' } });
+
 /** Kept in Cache Storage, so the big download happens once and works offline afterwards. */
 const fetchEngine = async (file) => {
     const url = BASE + file;
@@ -101,9 +103,10 @@ const boot = async () => {
     for (const dir of ['/tmp', '/tmp/in', '/tmp/out']) {
         try { M.FS.mkdir(dir); } catch { /* already there */ }
     }
-    for (const font of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf', 'NotoSansDevanagari-Regular.ttf', 'NotoSansDevanagari-Bold.ttf']) {
+    for (const font of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {
         try {
-            const response = await fetchEngine(`../../fonts/${font}`);
+            const response = await fetch(`/fonts/${font}`);
+            if (!response.ok) continue;
             M.FS.writeFile(`/instdir/share/fonts/truetype/${font}`, new Uint8Array(await response.arrayBuffer()));
         } catch { /* the built-in fonts still work */ }
     }
@@ -126,7 +129,7 @@ const convert = ({ data, name, format, filter }) => {
         document = M._lok_documentLoad(kit, inputUrl);
         if (!document) throw new Error(fromC(M._lok_getError(kit)) || 'load');
 
-        const args = [toC(`file://${output}`), toC(format), toC(filter || '')];
+        const args = [toC(`file://${output}`), toC(format), toC(filter || (format === 'pdf' ? PDF_OPTIONS : ''))];
         const saved = M._lok_documentSaveAs(document, ...args);
         args.forEach((pointer) => M._free(pointer));
         if (!saved) throw new Error(fromC(M._lok_getError(kit)) || 'save');
