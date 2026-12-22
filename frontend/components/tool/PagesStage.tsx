@@ -67,16 +67,15 @@ export const PagePicker = ({ file, ranges, whenEmpty, onRanges, turnOf, onTurn, 
                                 className={cn('flex w-full items-center justify-center overflow-hidden rounded-sm bg-sheet p-2', !overlay && 'h-44 sm:h-52', !on && 'opacity-45 hover:opacity-80')}
                             >
                                 {overlay ? (
-                                    <span className="relative block w-full">
-                                        <PageCanvas doc={doc} index={page} width={320} className="w-full" />
-                                        {on && sizes[page] && (
-                                            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${sizes[page].width} ${sizes[page].height}`}>
-                                                {overlay(page, sizes[page], order.get(page) ?? 0)}
-                                            </svg>
-                                        )}
-                                    </span>
+                                    <PageCanvas doc={doc} index={page} width={320} className="w-full" />
                                 ) : <PageCanvas doc={doc} index={page} width={150} className="max-h-full max-w-full transition-transform" style={turn ? { transform: `rotate(${turn}deg) scale(${turn % 180 ? 0.72 : 1})` } : undefined} />}
                             </button>
+                            {/* Beside the button, so its text is not taken for the name of the button. */}
+                            {overlay && on && sizes[page] && (
+                                <svg aria-hidden="true" className="pointer-events-none absolute left-2 top-2 h-auto w-[calc(100%-1rem)]" viewBox={`0 0 ${sizes[page].width} ${sizes[page].height}`}>
+                                    {overlay(page, sizes[page], order.get(page) ?? 0)}
+                                </svg>
+                            )}
                             <span aria-hidden="true" className={cn('pointer-events-none absolute left-1.5 top-1.5 flex h-7 min-w-7 items-center justify-center gap-0.5 rounded-sm px-1.5 text-[0.95rem] font-semibold tabular-nums', on ? 'bg-[#001489] text-white' : 'bg-rule text-ink')}>
                                 {on && <Check className="size-3.5" strokeWidth={3} />}{page + 1}
                             </span>

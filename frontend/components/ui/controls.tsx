@@ -109,7 +109,7 @@ export const Segmented = <Value extends string | number>({ label, value, onChang
 
 export const Toggle = ({ label, hint, checked, onChange }: { label: string; hint?: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) => (
     <label className="flex cursor-pointer gap-3 py-0.5">
-        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-(--action)" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+        <input type="checkbox" className="size-6 shrink-0 accent-(--action)" checked={checked} onChange={(event) => onChange(event.target.checked)} />
         <span>
             <span className="block">{label}</span>
             {hint && <span className="block text-[0.95rem] text-ink-soft">{hint}</span>}

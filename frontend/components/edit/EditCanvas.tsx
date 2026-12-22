@@ -419,7 +419,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     const cursor = tool === 'select' ? 'default' : 'crosshair';
 
     return (
-        <div className="relative max-h-[calc(100dvh-13rem)] min-h-80 flex-1 overflow-auto">
+        <div tabIndex={0} role="region" aria-label="Page being edited" className="relative max-h-[calc(100dvh-13rem)] min-h-80 flex-1 overflow-auto">
             <div
                 className="relative mx-auto"
                 style={{ width: layout.width * zoom, height: layout.height * zoom }}
