@@ -21,6 +21,8 @@ self.onmessage = async ({ data }: MessageEvent<RunRequest>) => {
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const memory = error instanceof RangeError || /out of memory|allocation failed|array buffer/i.test(message);
+        // Without a message there is nothing to show; the console then holds the cause.
+        if (!message) console.error(error);
         reply({ type: 'error', message: memory ? 'This browser ran out of memory. Close other tabs, or split the file first.' : message || 'This file could not be processed.' });
     }
 };

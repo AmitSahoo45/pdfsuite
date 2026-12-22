@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { PDFDocument, degrees } from 'pdf-lib';
+import { PDFDocument, degrees, rgb } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 
 import { createCanvas, encodeCanvas, get2d, prepareCanvas } from '@/lib/canvas';
@@ -94,8 +94,21 @@ describe('compare', () => {
         const { changes, visual } = details as compare.CompareDetails;
         expect(changes.map(({ kind, before, after }) => [kind, before, after])).toEqual([['changed', '100', '250'], ['added', '', 'please']]);
         expect(changes[0].beforeBoxes[0].x).toBeGreaterThan(0.2);
-        expect(visual.map((entry) => entry.page)).toEqual([0]);
+        // The new words also look different, but they are in the list of text changes already.
+        expect(visual).toEqual([]);
         expect((await textOf(only(outputs)))[0]).toContain('Before: a.pdf');
+    });
+
+    it('finds a picture that changed while the text stayed the same', async () => {
+        const withBox = async (red: number) => {
+            const doc = await PDFDocument.load(await makePdf(['Same words']));
+            doc.getPage(0).drawRectangle({ x: 100, y: 100, width: 120, height: 80, color: rgb(red, 0.2, 0.6) });
+            return doc.save();
+        };
+        const { details } = await compare.run([asFile(await withBox(0)), asFile(await withBox(1))], compare.DEFAULT_COMPARE_OPTIONS, quiet);
+        const { changes, visual } = details as compare.CompareDetails;
+        expect(changes).toEqual([]);
+        expect(visual[0].boxes[0].y).toBeCloseTo((600 - 180) / 600, 1);
     });
 
     it('finds nothing in equal files and works on turned pages', async () => {

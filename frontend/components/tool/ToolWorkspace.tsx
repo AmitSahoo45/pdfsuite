@@ -35,7 +35,7 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
     const { files, actions, dropzone } = useToolFiles(tool);
     const { state, start, cancel, reset } = useToolRun();
     const [options, setOptions] = useState(ui.defaults);
-    const { Panel, Stage, Details } = ui;
+    const { Panel, Stage, Start, Details } = ui;
 
     const onChange = useCallback((patch: object) => setOptions((old: object) => ({ ...old, ...patch })), []);
 
@@ -84,7 +84,7 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
     return (
         <div {...getRootProps()} className={cn('outline-none', working && 'min-h-[70vh]')}>
             <input {...getInputProps()} aria-label={`Choose ${tool.inputNoun}`} />
-            {!working && <DropSheet tool={tool} onOpen={actions.open} isDragActive={isDragActive} />}
+            {!working && <DropSheet tool={tool} onOpen={actions.open} isDragActive={isDragActive}>{Start && <Start add={actions.add} />}</DropSheet>}
             {working && state.phase === 'running' && <RunningView id={tool.id} progress={state.progress} onCancel={cancel} />}
             {working && state.phase === 'done' && (
                 <ResultView tool={tool} run={state.run} onAgain={reset} onRestart={restart}>

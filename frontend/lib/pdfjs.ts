@@ -59,6 +59,17 @@ const workerDocument = () => ({
     createElement: (tag: string) => (tag === 'canvas' ? createCanvas(1, 1) : { style: {}, remove() { } }),
 });
 
+let engine: InstanceType<PdfjsModule['PDFWorker']> | null = null;
+
+/**
+ * Inside a worker pdf.js looks for `window`, fails, and then runs its engine in place, where its messages
+ * mix with ours. A worker of our own avoids that; all files of one run share it.
+ */
+const engineOf = ({ PDFWorker }: PdfjsModule) => {
+    engine ??= new PDFWorker({ port: new Worker(PDFJS_WORKER_SRC, { type: 'module' }) as unknown as null });
+    return engine;
+};
+
 export const openPdfjs = async (data: Uint8Array, password?: string): Promise<PdfjsDocument> => {
     const pdfjs = await loadPdfjs();
     // pdf.js hands the buffer to its own worker, so it always gets a copy.
@@ -74,6 +85,7 @@ export const openPdfjs = async (data: Uint8Array, password?: string): Promise<Pd
         wasmUrl: assetBase('/vendor/pdfjs/wasm/'),
         iccUrl: assetBase('/vendor/pdfjs/iccs/'),
         ...(inWorker ? {
+            worker: engineOf(pdfjs),
             ownerDocument: workerDocument() as unknown as HTMLDocument,
             CanvasFactory: WorkerCanvasFactory,
             FilterFactory: WorkerFilterFactory,

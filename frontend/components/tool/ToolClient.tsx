@@ -12,6 +12,9 @@ const SPECIAL: Partial<Record<ToolId, ComponentType>> = {
     crop: dynamic(() => import('./tools/crop')),
     edit: dynamic(() => import('./tools/edit')),
     sign: dynamic(() => import('./tools/sign')),
+    forms: dynamic(() => import('./tools/forms')),
+    'scan-to-pdf': dynamic(() => import('./tools/scan')),
+    compare: dynamic(() => import('./tools/compare')),
     redact: dynamic(() => import('./tools/redact')),
 };
 

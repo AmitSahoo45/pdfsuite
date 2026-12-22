@@ -158,9 +158,11 @@ export const editorStage = (mode: 'edit' | 'sign') => {
             const canvas = board?.querySelector('canvas');
             const ratio = canvas ? canvas.width / size!.width : 1;
             const [red, green, blue] = canvas?.getContext('2d')?.getImageData(Math.max(0, Math.round((line.left - 2) * ratio)), Math.max(0, Math.round((line.top + 1) * ratio)), 1, 1).data ?? [255, 255, 255];
+            // The new text may run on until the next text on the same height, or the edge of the page.
+            const next = Math.min(size!.width - 12, ...(lines ?? []).filter((other) => other.left >= line.right && other.top < line.bottom && other.bottom > line.top).map((other) => other.left - 4));
             const id = uuid();
             patch(edit.add(state.current, [{
-                id, kind: 'text', pageIndex: options.page, x: line.left, y: line.baseline - fontSize, width: Math.min(size!.width - line.left, (lineWidth * 1.06) + 6), height: fontSize * 1.35, rotation: 0, opacity: 1, content: text, fontSize, color, bold, align: 'left',
+                id, kind: 'text', pageIndex: options.page, x: line.left, y: line.baseline - fontSize, width: Math.max((lineWidth * 1.03) + 2, next - line.left), height: fontSize * 1.35, rotation: 0, opacity: 1, content: text, fontSize, color, bold, align: 'left',
             }], { removed: [...state.current.removed, { page: options.page, x: line.left, y: line.top, width: lineWidth, height: line.bottom - line.top, paper: `rgb(${red} ${green} ${blue})` }] }));
             setEditingId(id);
         };

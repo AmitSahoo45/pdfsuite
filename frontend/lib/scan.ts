@@ -111,7 +111,9 @@ export const findCorners = (pixels: Pixels): Corners | null => {
     const share = quad / (width * height);
     // A sheet fills its four corners; a lamp or a table with a pattern does not.
     if (share < 0.15 || share > 0.985 || best.size / quad < 0.75) return null;
-    return best.corners.map(({ x, y }) => ({ x: Math.min(1, x / width), y: Math.min(1, y / height) })) as Corners;
+    // A little inside the sheet, so no line of the table stays at the edge.
+    const middle = { x: best.corners.reduce((sum, { x }) => sum + x, 0) / 4, y: best.corners.reduce((sum, { y }) => sum + y, 0) / 4 };
+    return best.corners.map(({ x, y }) => ({ x: Math.min(1, (x + ((middle.x - x) * 0.012)) / width), y: Math.min(1, (y + ((middle.y - y) * 0.012)) / height) })) as Corners;
 };
 
 /** Matrix that sends the corners of the result to the corners in the photo. */

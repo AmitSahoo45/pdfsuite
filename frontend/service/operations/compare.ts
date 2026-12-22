@@ -117,6 +117,18 @@ export const compareWords = (before: Word[], after: Word[], options: Pick<Compar
     return changes;
 };
 
+/** Share of a box that lies under other boxes, with a small margin around them. */
+const coverage = (box: ChangeBox, others: ChangeBox[]): number => {
+    let covered = 0;
+    for (let row = 0; row < 8; row += 1)
+        for (let column = 0; column < 8; column += 1) {
+            const x = box.x + (((column + 0.5) / 8) * box.width);
+            const y = box.y + (((row + 0.5) / 8) * box.height);
+            if (others.some((other) => x > other.x - 0.02 && x < other.x + other.width + 0.02 && y > other.y - 0.012 && y < other.y + other.height + 0.012)) covered += 1;
+        }
+    return covered / 64;
+};
+
 const GRID = 64;
 
 /** Compares how two pages look, in a grid, so that small shifts in smoothing do not count. */
@@ -244,7 +256,11 @@ export const run: Operation<CompareOptions> = async (files, options, { signal, o
                 throwIfAborted(signal);
                 onProgress({ label: `Comparing the look of page ${index + 1} of ${pairs}`, fraction: 0.35 + ((index / pairs) * 0.45) });
                 const difference = await lookDifferent(docs[0], docs[1], index);
-                if (difference) visual.push(difference);
+                if (!difference) continue;
+                // Changed text also looks different; it is in the list already.
+                const words = changes.flatMap((change) => [...change.beforeBoxes, ...change.afterBoxes]).filter((box) => box.page === index);
+                difference.boxes = difference.boxes.filter((box) => coverage(box, words) < 0.35);
+                if (difference.boxes.length > 0) visual.push(difference);
             }
         }
         onProgress({ label: 'Making the report', fraction: 0.85 });

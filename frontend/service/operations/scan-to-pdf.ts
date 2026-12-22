@@ -13,7 +13,8 @@ export { DEFAULT_SCAN_OPTIONS, type ScanOptions } from './options';
 
 const SIZES = { a4: [595.28, 841.89], letter: [612, 792] } as const;
 
-const pixelsOf = async (bytes: Uint8Array, type: string, maxEdge: number, rotation = 0): Promise<Pixels> => {
+/** Pixels of a photo, turned and no larger than `maxEdge`. */
+export const pixelsOf = async (bytes: Uint8Array, type: string, maxEdge: number, rotation = 0): Promise<Pixels> => {
     await prepareCanvas();
     const image = await decodeImage(bytes, type);
     const scale = Math.min(1, maxEdge / Math.max(image.width, image.height));
