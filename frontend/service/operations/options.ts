@@ -251,6 +251,8 @@ export const DEFAULT_SCAN_OPTIONS: ScanOptions = { corners: {}, filter: 'color',
 export interface EditOptions {
     overlays: OverlayObject[];
     images: Record<string, EditImageBytes>;
+    /** Lines of the original text to take out, in points of the displayed page. */
+    removed?: { page: number; x: number; y: number; width: number; height: number }[];
 }
 
 export const DEFAULT_EDIT_OPTIONS: EditOptions = { overlays: [], images: {} };

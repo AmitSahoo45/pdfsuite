@@ -1,6 +1,6 @@
 'use client';
 
-import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { FileText, Plus, RotateCw, X } from 'lucide-react';
@@ -96,7 +96,7 @@ const FileCard = ({ file, index, actions, sortable, canRotate, keepsLocked, tota
 
 const FileGrid = ({ files, actions, canSort = false, canRotate = false, keepsLocked = false, canAdd }: { files: ToolFile[]; actions: FileActions; canSort?: boolean; canRotate?: boolean; keepsLocked?: boolean; canAdd: boolean }) => {
     const sensors = useSensors(
-        useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+        useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
         useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
         useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
     );

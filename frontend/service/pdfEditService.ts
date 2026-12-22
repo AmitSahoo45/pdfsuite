@@ -44,6 +44,7 @@ import { buildEditedFilename, hexToRgb } from '@/lib/editOverlayUtils';
 import { loadAsset } from '@/lib/engineAssets';
 import { fontkit } from '@/lib/fontkit';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
+import { scriptFontPath, scriptsIn } from '@/lib/scriptFonts';
 import { throwIfAborted } from '@/service/processing';
 import type { ToolProcessingProgress } from '@/types/toolProcessing';
 import type {
@@ -83,6 +84,8 @@ interface EditFont {
     pdf: PDFFont;
     /** The same font file, opened for shaping. */
     layout: LayoutFont;
+    /** Fonts for writing systems this one does not have. */
+    others: EditFont[];
 }
 
 interface EditFonts {
@@ -106,6 +109,7 @@ interface LineRun {
     width: number;
     /** Set for runs that are drawn glyph by glyph. */
     shaped: ShapedRun | null;
+    font: EditFont;
 }
 
 export const loadEditFonts = async (): Promise<{ regular: Uint8Array; bold: Uint8Array }> => {
@@ -122,13 +126,44 @@ const colorFromHex = (hex: string) => {
     return rgb(r, g, b);
 };
 
-const layoutLine = (line: string, font: EditFont, size: number): LineRun[] =>
-    splitScriptRuns(line).map(({ text, complex }): LineRun => {
-        if (!complex)
-            return { text, width: font.pdf.widthOfTextAtSize(text, size), shaped: null };
+const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
+const CJK = /[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
 
-        const shaped = shapeRun(font.layout, text);
-        return { text, width: (shaped.advance * size) / shaped.unitsPerEm, shaped };
+/** Cuts a line into pieces that one font can draw, in the order they stand on the page. */
+const splitByFont = (line: string, font: EditFont): { text: string; font: EditFont }[] => {
+    if (font.others.length === 0)
+        return [{ text: line, font }];
+
+    const pieces: { text: string; font: EditFont }[] = [];
+    const characters = [...line];
+    const fontOf = (character: string): EditFont => {
+        const code = character.codePointAt(0)!;
+        return font.layout.hasGlyphForCodePoint(code) ? font : font.others.find((other) => other.layout.hasGlyphForCodePoint(code)) ?? font;
+    };
+    characters.forEach((character, index) => {
+        const last = pieces[pieces.length - 1];
+        // A space between two words of the same script belongs to them.
+        const space = /\s/.test(character) && last && last.font !== font && characters[index + 1] && fontOf(characters[index + 1]) === last.font && last.font.layout.hasGlyphForCodePoint(32);
+        const own = space ? last.font : fontOf(character);
+        if (last?.font === own)
+            last.text += character;
+        else
+            pieces.push({ text: character, font: own });
+    });
+    const first = characters.find((character) => /\p{L}/u.test(character));
+    return first && RIGHT_TO_LEFT.test(first) ? pieces.reverse() : pieces;
+};
+
+const layoutLine = (line: string, font: EditFont, size: number): LineRun[] =>
+    splitByFont(line, font).flatMap((piece) => {
+        const parts = piece.font === font || CJK.test(piece.text) ? splitScriptRuns(piece.text) : [{ text: piece.text, complex: true }];
+        return parts.map(({ text, complex }): LineRun => {
+            if (!complex)
+                return { text, width: piece.font.pdf.widthOfTextAtSize(text, size), shaped: null, font: piece.font };
+
+            const shaped = shapeRun(piece.font.layout, text);
+            return { text, width: (shaped.advance * size) / shaped.unitsPerEm, shaped, font: piece.font };
+        });
     });
 
 const widthOfRuns = (runs: LineRun[]): number =>
@@ -307,7 +342,7 @@ const drawTextOverlay = (
                 x: mapped.point.x + (Math.cos(baseline) * offset),
                 y: mapped.point.y + (Math.sin(baseline) * offset),
                 size: overlay.fontSize,
-                font: font.pdf,
+                font: run.font.pdf,
                 color: colorFromHex(overlay.color),
                 opacity: overlay.opacity,
                 rotate: degrees(mapped.rotateDeg),
@@ -496,16 +531,17 @@ export const flattenEditedPdf = async ({
     if (hasText) {
         const fontBytes = fonts ?? await loadEditFonts();
         pdfDoc.registerFontkit(fontkit);
-        embeddedFonts = {
-            regular: {
-                pdf: await pdfDoc.embedFont(fontBytes.regular, { subset: true }),
-                layout: fontkit.create(fontBytes.regular),
-            },
-            bold: {
-                pdf: await pdfDoc.embedFont(fontBytes.bold, { subset: true }),
-                layout: fontkit.create(fontBytes.bold),
-            },
-        };
+        const open = async (data: Uint8Array, others: EditFont[]): Promise<EditFont> => ({
+            pdf: await pdfDoc.embedFont(data, { subset: true }),
+            layout: fontkit.create(data),
+            others,
+        });
+        // Noto Sans has Latin, Greek, Cyrillic and Devanagari; the rest needs its own files.
+        const others: EditFont[] = [];
+        for (const script of scriptsIn(overlays.map((overlay) => (overlay.kind === 'text' ? overlay.content : '')).join('')))
+            if (script !== 'devanagari')
+                others.push(await open(await loadAsset(scriptFontPath(script)), []));
+        embeddedFonts = { regular: await open(fontBytes.regular, others), bold: await open(fontBytes.bold, others) };
     }
 
     const pages = pdfDoc.getPages();

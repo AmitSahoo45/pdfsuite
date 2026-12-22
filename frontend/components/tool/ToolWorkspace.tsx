@@ -112,6 +112,7 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
                             {state.phase === 'failed' && <p role="alert" className="mb-3 break-words rounded-md bg-danger-soft p-3 text-danger">{state.message}</p>}
                             <Button size="lg" className="w-full" onClick={run} disabled={problem !== null} aria-describedby="run-hint">{label}</Button>
                             <p id="run-hint" className={cn('mt-2 text-center text-[0.95rem] text-ink-soft', !problem && 'sr-only')} aria-live="polite">{problem}</p>
+                            {ui.wide && <Button look="quiet" size="sm" className="mt-2 w-full" onClick={restart}>Open another file</Button>}
                         </div>
                     </div>
                 </div>

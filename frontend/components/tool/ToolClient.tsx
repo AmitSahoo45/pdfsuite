@@ -1,0 +1,30 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import type { ComponentType } from 'react';
+
+import { TOOLS } from '@/constants/tools';
+import type { OperationId } from '@/types/operation';
+import type { ToolId } from '@/types/tool';
+
+const SPECIAL: Partial<Record<ToolId, ComponentType>> = {
+    organize: dynamic(() => import('./tools/organize')),
+    crop: dynamic(() => import('./tools/crop')),
+    edit: dynamic(() => import('./tools/edit')),
+    sign: dynamic(() => import('./tools/sign')),
+    redact: dynamic(() => import('./tools/redact')),
+};
+
+const Simple = dynamic(async () => {
+    const [{ default: ToolWorkspace }, { SIMPLE_UIS }] = await Promise.all([import('./ToolWorkspace'), import('./tools/simple')]);
+    const SimpleTool = ({ id }: { id: ToolId }) => <ToolWorkspace tool={TOOLS[id]} ui={SIMPLE_UIS[id as OperationId]!} />;
+    return SimpleTool;
+});
+
+/** Loads only the code of the tool on this page. */
+const ToolClient = ({ id }: { id: ToolId }) => {
+    const Special = SPECIAL[id];
+    return Special ? <Special /> : <Simple id={id} />;
+};
+
+export default ToolClient;

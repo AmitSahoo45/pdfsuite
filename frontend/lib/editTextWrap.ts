@@ -13,7 +13,7 @@ export const measureUiText = (value: string, fontSize: number, bold: boolean): n
     if (!measureContext)
         return value.length * fontSize * 0.55;
 
-    measureContext.font = `${bold ? 700 : 400} ${fontSize}px "Noto Sans", Montserrat, sans-serif`;
+    measureContext.font = `${bold ? 700 : 400} ${fontSize}px "PDFSuite Notes", sans-serif`;
     return measureContext.measureText(value).width;
 };
 

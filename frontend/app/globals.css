@@ -309,3 +309,11 @@
 html[data-workspace='on'] .outside-workspace {
   display: none;
 }
+
+html[data-workspace='on'] .tool-heading {
+  font-size: 1.9rem;
+}
+
+html[data-workspace='on'] .tool-band {
+  min-height: calc(100dvh - 4rem);
+}

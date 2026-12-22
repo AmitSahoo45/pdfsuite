@@ -42,6 +42,14 @@ const nextConfig: NextConfig = {
     outputFileTracingIncludes: {
         '/api/html-to-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
     },
+    webpack: (config, { isServer, webpack }) => {
+        // The engines carry branches for Node that a browser never takes.
+        if (!isServer) {
+            config.resolve.fallback = { ...config.resolve.fallback, fs: false, 'fs/promises': false, path: false, module: false, crypto: false, url: false, os: false, https: false, http: false };
+            config.plugins.push(new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: { request: string }) => { resource.request = resource.request.slice(5); }));
+        }
+        return config;
+    },
     async headers() {
         return [
             { source: '/:path*', headers: securityHeaders },

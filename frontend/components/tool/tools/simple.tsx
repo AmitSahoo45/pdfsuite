@@ -5,6 +5,7 @@ import { ChoiceList, ColorField, NumberField, PagesField, PositionGrid, Segmente
 import { usePageSizes, usePdfDocument } from '@/hook/usePdfDocument';
 import { count } from '@/lib/format';
 import { pageNumberOverlay, pageNumberText, watermarkOverlays } from '@/lib/marks';
+import { readPicture } from '@/lib/pickPicture';
 import * as o from '@/service/operations/options';
 import type { RepairReport } from '@/service/operations/repair';
 import type { OperationId } from '@/types/operation';
@@ -151,16 +152,6 @@ const pageNumbers: ToolUi<o.PageNumberOptions> = {
     ),
 };
 
-const readMarkImage = async (file: File): Promise<o.WatermarkOptions['image'] & { url: string }> => {
-    const bitmap = await createImageBitmap(file);
-    const keep = file.type === 'image/png' || file.type === 'image/jpeg';
-    const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
-    const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = keep && scale === 1 ? file : await canvas.convertToBlob({ type: 'image/png' });
-    return { mime: blob.type as 'image/png' | 'image/jpeg', bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height, url: URL.createObjectURL(blob) };
-};
-
 const watermark: ToolUi<o.WatermarkOptions & { imageUrl?: string }> = {
     defaults: o.DEFAULT_WATERMARK_OPTIONS,
     action: 'Add watermark',
@@ -187,7 +178,7 @@ const watermark: ToolUi<o.WatermarkOptions & { imageUrl?: string }> = {
                         Picture
                         <input
                             type="file" accept="image/*" className="mt-1.5 block w-full font-normal file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-md file:border-0 file:bg-action file:px-4 file:font-semibold file:text-on-action"
-                            onChange={async (event) => { const file = event.target.files?.[0]; if (file) { const { url, ...image } = await readMarkImage(file); onChange({ image, imageUrl: url }); } }}
+                            onChange={async (event) => { const file = event.target.files?.[0]; if (file) { const { url, ...image } = await readPicture(file, { maxEdge: 2000 }); onChange({ image, imageUrl: url }); } }}
                         />
                     </label>
                     <Slider label="Width" min={0.05} max={1} step={0.05} value={options.imageScale} format={(value) => `${Math.round(value * 100)}% of the page`} onChange={(imageScale) => onChange({ imageScale })} />

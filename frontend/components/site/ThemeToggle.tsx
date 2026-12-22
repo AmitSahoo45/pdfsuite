@@ -19,8 +19,7 @@ const ThemeToggle = ({ className }: { className?: string }) => {
         <button type="button" onClick={toggle} className={className}>
             <Moon className="size-5 dark:hidden" aria-hidden="true" />
             <Sun className="hidden size-5 dark:block" aria-hidden="true" />
-            <span className="sr-only dark:hidden">Use dark colours</span>
-            <span className="sr-only hidden dark:not-sr-only dark:sr-only dark:inline">Use light colours</span>
+            <span className="sr-only">Switch between light and dark colours</span>
         </button>
     );
 };

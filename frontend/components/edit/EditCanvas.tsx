@@ -11,7 +11,7 @@ import {
     resizeOverlay,
     type ResizeHandle,
 } from '@/lib/editOverlayUtils';
-import { uuid } from '@/lib/utils';
+import { cn, uuid } from '@/lib/utils';
 import type {
     EditTool,
     OverlayObject,
@@ -40,6 +40,12 @@ interface EditCanvasProps {
     setOverlays: (overlays: OverlayObject[]) => void;
     onUpdateOverlay: (id: string, patch: Partial<OverlayObject>) => void;
     renderPage: (pageIndex: number, canvas: HTMLCanvasElement, scale: number, signal?: AbortSignal) => Promise<void>;
+    /** Something new was drawn completely. */
+    onFinish?: () => void;
+    /** Lies between the page and what was drawn on it. */
+    under?: React.ReactNode;
+    /** Lies over everything. */
+    children?: React.ReactNode;
 }
 
 type DragMode = 'move' | 'resize' | 'draw' | 'ink' | null;
@@ -55,8 +61,6 @@ interface DragState {
 }
 
 const MOVE_HISTORY_THRESHOLD = 3;
-
-const HANDLE_SIZE = 8;
 
 const toViewportPoint = (event: React.PointerEvent, svg: SVGSVGElement, layout: PageLayout): Point => {
     const rect = svg.getBoundingClientRect();
@@ -190,6 +194,9 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     setOverlays,
     onUpdateOverlay,
     renderPage,
+    onFinish,
+    under,
+    children,
 }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const svgRef = useRef<SVGSVGElement | null>(null);
@@ -383,8 +390,10 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
             onEditingText(drag.overlayId);
         }
 
-        if (tool !== 'select' && tool !== 'image' && drag.overlayId)
+        if (tool !== 'select' && tool !== 'image' && drag.overlayId) {
             onSelect(drag.overlayId);
+            onFinish?.();
+        }
 
         try {
             event.currentTarget.releasePointerCapture(event.pointerId);
@@ -406,23 +415,26 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     };
 
     const handles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+    const handleSize = 12 / zoom;
     const cursor = tool === 'select' ? 'default' : 'crosshair';
 
     return (
-        <div className="relative flex-1 overflow-auto ">
+        <div className="relative max-h-[calc(100dvh-13rem)] min-h-80 flex-1 overflow-auto">
             <div
-                className="relative mx-auto my-4"
+                className="relative mx-auto"
                 style={{ width: layout.width * zoom, height: layout.height * zoom }}
             >
                 <canvas ref={canvasRef} className="absolute inset-0 h-full w-full bg-white" />
+                {under}
                 <svg
                     ref={svgRef}
-                    className="absolute inset-0 h-full w-full touch-none"
+                    className={cn('absolute inset-0 h-full w-full', tool === 'select' && !selected ? 'touch-pan-x touch-pan-y' : 'touch-none')}
                     viewBox={`0 0 ${layout.width} ${layout.height}`}
                     style={{ cursor }}
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerUp}
+                    onPointerCancel={handlePointerUp}
                     onDoubleClick={handleDoubleClick}
                 >
                     {overlays.map((overlay) => (
@@ -443,7 +455,8 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                                 height={selectedBounds.height}
                                 fill="none"
                                 stroke="#1f49ff"
-                                strokeDasharray="4 3"
+                                strokeWidth={1.5 / zoom}
+                                strokeDasharray={`${4 / zoom} ${3 / zoom}`}
                                 pointerEvents="none"
                             />
                             {handles.map((handle) => {
@@ -461,10 +474,10 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                                     <rect
                                         key={handle}
                                         data-handle={handle}
-                                        x={x - HANDLE_SIZE / 2}
-                                        y={y - HANDLE_SIZE / 2}
-                                        width={HANDLE_SIZE}
-                                        height={HANDLE_SIZE}
+                                        x={x - handleSize / 2}
+                                        y={y - handleSize / 2}
+                                        width={handleSize}
+                                        height={handleSize}
                                         fill="#fff"
                                         stroke="#1f49ff"
                                         style={{ cursor: `${handle}-resize` }}
@@ -477,7 +490,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
 
                 {editingTextId && selected?.kind === 'text' && selected.id === editingTextId && (
                     <textarea
-                        className="absolute resize-none border border-2 border-[#1f49ff] bg-white/90 p-1 text-black outline-none"
+                        aria-label="Text" className="absolute resize-none border-2 border-[#1f49ff] bg-white/90 p-1 text-black outline-none"
                         style={{
                             left: selected.x * zoom,
                             top: selected.y * zoom,
@@ -485,15 +498,19 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                             height: selected.height * zoom,
                             fontSize: selected.fontSize * zoom,
                             color: selected.color,
+                            fontFamily: 'PDFSuite Notes, sans-serif',
+                            lineHeight: 1.25,
                             fontWeight: selected.bold ? 700 : 400,
                             textAlign: selected.align,
                         }}
                         value={selected.content}
                         autoFocus
+                        onFocus={(event) => { if (selected.content === 'Text') event.target.select(); }}
                         onChange={(event) => onLiveUpdate(selected.id, { ...selected, content: event.target.value })}
                         onBlur={() => onEditingText(null)}
                     />
                 )}
+                {children}
             </div>
         </div>
     );
