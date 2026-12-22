@@ -110,11 +110,12 @@ const Become = ({ children }: { children: ReactNode }) => (
 );
 
 const Padlock = ({ x, y, closing }: { x: number; y: number; closing: boolean }) => {
-    const open: Pose = { y: -5, r: 14 };
-    const closed: Pose = { y: 0, r: 0 };
+    // At rest the lock shows how the file ends up; the motion overdoes it a little.
+    const from: Pose = closing ? {} : { y: -5, r: 14 };
+    const to: Pose = closing ? { y: 3 } : { y: -9, r: 26 };
     return (
         <g>
-            <Part from={closing ? open : closed} to={closing ? closed : open} origin="100% 100%">
+            <Part from={from} to={to} origin="100% 100%">
                 <path
                     d={`M${x + 6} ${y + 15}v-7a7 7 0 0 1 14 0v7`}
                     fill="none"

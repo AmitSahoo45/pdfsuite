@@ -22,8 +22,6 @@
     "@matbee/libreoffice-converter": "^2.7.2",
     "@neslinesli93/qpdf-wasm": "^0.3.1",
     "@pdf-lib/fontkit": "^1.1.1",
-    "@radix-ui/react-slot": "^1.2.0",
-    "@radix-ui/react-tooltip": "^1.2.4",
     "@sparticuz/chromium": "^158.0.1",
     "@tesseract.js-data/ara": "^1.0.0",
     "@tesseract.js-data/ben": "^1.0.0",
@@ -39,18 +37,15 @@
     "@tesseract.js-data/rus": "^1.0.0",
     "@tesseract.js-data/spa": "^1.0.0",
     "@tesseract.js-data/tam": "^1.0.0",
-    "@vercel/blob": "^2.8.0",
     "ai": "^7.1.18",
-    "axios": "^1.8.4",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "diff": "^9.0.0",
     "docx": "^9.19.0",
     "jszip": "^3.10.2",
     "lucide-react": "^0.501.0",
-    "next": "^15.5.12",
+    "next": "^15.5.31",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^5.2.133",
+    "pdfjs-dist": "5.2.133",
     "pptxgenjs": "^4.0.1",
     "puppeteer-core": "^26.3.0",
     "react": "^19.0.0",
@@ -61,7 +56,7 @@
     "tailwind-merge": "^3.2.0",
     "tesseract.js": "^7.0.0",
     "utif2": "^4.1.0",
-    "zod": "^3.24.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
@@ -80,14 +75,20 @@
     "@expo-google-fonts/noto-sans-telugu": "^0.4.2",
     "@expo-google-fonts/noto-sans-thai": "^0.4.2",
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "^15.5.12",
+    "eslint-config-next": "^15.5.31",
     "tailwindcss": "^4",
-    "tw-animate-css": "^1.2.6",
     "typescript": "^5",
     "vitest": "^4.0.18"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "postcss": "^8.5.23",
+    "image-size": "^2.0.3"
   }
 }

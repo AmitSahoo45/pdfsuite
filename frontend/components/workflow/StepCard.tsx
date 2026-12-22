@@ -13,7 +13,7 @@ export interface Step {
     key: string;
     id: WorkflowTool;
     // Each tool has its own options type; its own panel reads them.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     options: any;
 }
 

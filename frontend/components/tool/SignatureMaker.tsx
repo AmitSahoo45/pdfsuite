@@ -57,7 +57,7 @@ const Pad = ({ ink, onReady }: { ink: string; onReady: (make: (() => Promise<Blo
         }
     };
     // The colour also changes what is already there.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
     useEffect(draw, [ink]);
 
     const point = (event: PointerEvent) => {

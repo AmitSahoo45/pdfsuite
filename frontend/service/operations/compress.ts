@@ -4,7 +4,7 @@ import { createCanvas, decodeImage, encodeCanvas, get2d, prepareCanvas, releaseC
 import { findImagePlacements } from '@/lib/imagePlacements';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { runQpdf } from '@/lib/qpdf';
-import { formatByteSize } from '@/lib/toolSummary';
+import { formatBytes } from '@/lib/format';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
@@ -232,7 +232,7 @@ export const run: Operation<CompressOptions> = async (files, options, context) =
                 if (attempt.length < best.length) best = attempt;
             }
             if (best.length > target)
-                notes.push(`${file.name} cannot go below ${formatByteSize(best.length)} without losing text. What is left is mostly fonts and drawings.`);
+                notes.push(`${file.name} cannot go below ${formatBytes(best.length)} without losing text. What is left is mostly fonts and drawings.`);
         } else {
             best = await compressBytes(source, LEVELS[options.level], context.signal, report);
             if (best.length >= source.length) {
@@ -249,8 +249,8 @@ export const run: Operation<CompressOptions> = async (files, options, context) =
         ...result,
         warnings: [...result.warnings, ...notes],
         facts: [
-            { label: 'Before', value: formatByteSize(before) },
-            { label: 'After', value: formatByteSize(after) },
+            { label: 'Before', value: formatBytes(before) },
+            { label: 'After', value: formatBytes(after) },
             { label: 'Saved', value: `${Math.max(0, Math.round((1 - (after / before)) * 100))}%` },
         ],
     };

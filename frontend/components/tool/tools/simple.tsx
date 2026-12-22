@@ -432,7 +432,7 @@ const excelToPdf: ToolUi<o.ExcelOptions> = {
     ),
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 export const SIMPLE_UIS: Partial<Record<OperationId, ToolUi<any>>> = {
     merge, split, rotate, 'page-numbers': pageNumbers, watermark, compress, repair, ocr, protect, unlock,
     'pdf-to-jpg': pdfToJpg, 'pdf-to-word': pdfToWord, 'pdf-to-powerpoint': pdfToPowerpoint, 'pdf-to-excel': pdfToExcel, 'pdf-to-markdown': pdfToMarkdown, 'pdf-to-pdfa': pdfToPdfa,

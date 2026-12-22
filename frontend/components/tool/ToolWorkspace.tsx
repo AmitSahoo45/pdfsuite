@@ -30,7 +30,7 @@ export const useWorkspaceFlag = (on: boolean) => {
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 // Each tool brings its own options type; the workspace only passes them on.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) => {
     const { files, actions, dropzone } = useToolFiles(tool);
     const { state, start, cancel, reset } = useToolRun();

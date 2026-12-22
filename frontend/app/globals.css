@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 
 /* The font that text on a page is saved with, so the preview matches the file. */
 @font-face { font-family: 'PDFSuite Notes'; src: url('/fonts/NotoSans-Regular.ttf'); font-weight: 400; font-display: swap; }

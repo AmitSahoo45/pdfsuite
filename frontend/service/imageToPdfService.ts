@@ -22,7 +22,7 @@ import {
 } from '@/lib/imageToPdfLayout';
 import { isAbortError, throwIfAborted } from '@/service/processing';
 import type {
-    ImageFileMeta,
+    ImageInput,
     ImagePageLayoutOptions,
     ImageToPdfOptions,
     PreparedPdfPage,
@@ -61,7 +61,7 @@ export interface ImageToPdfResult {
     warnings: ImageConvertWarning[];
 }
 
-export const MERGED_PDF_FILENAME = 'images_to_pdf.pdf';
+export const MERGED_PDF_FILENAME = 'images.pdf';
 
 const embedPage = (doc: PDFDocument, page: PreparedPdfPage): Promise<PDFImage> => (
     page.format === 'png'
@@ -299,7 +299,7 @@ export const convertPreparedImagesToPdf = ({
     });
 
 export interface ConvertImageFilesOptions extends Omit<ConvertImageSourcesOptions, 'sources'> {
-    files: ImageFileMeta[];
+    files: ImageInput[];
 }
 
 export const convertImageFilesToPdf = ({

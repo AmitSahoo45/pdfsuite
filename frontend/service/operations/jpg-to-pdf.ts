@@ -1,5 +1,3 @@
-import type { ImageFileMeta, ImageToPdfOptions } from '@/types/imageToPdf';
-import { DEFAULT_IMAGE_TO_PDF_OPTIONS } from '@/types/imageToPdf';
 import { convertImageFilesToPdf } from '@/service/imageToPdfService';
 import type { Operation } from '@/types/operation';
 import { type JpgToPdfOptions } from './options';
@@ -12,7 +10,7 @@ export const run: Operation<JpgToPdfOptions> = async (files, options, { signal, 
             name: file.name,
             rotation: file.rotation ?? 0,
             file: file.blob instanceof File ? file.blob : new File([file.blob], file.name, { type: file.blob.type }),
-        }) as ImageFileMeta),
+        })),
         options,
         signal,
         onProgress: ({ completed, total, currentFileName }) =>
