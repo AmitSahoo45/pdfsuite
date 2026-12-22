@@ -22,6 +22,8 @@ const gzipTo = async (from, to) => {
 
 const languages = readdirSync(path.join(modules, '@tesseract.js-data'));
 
+const scripts = readdirSync(path.join(modules, '@expo-google-fonts')).filter((name) => name.startsWith('noto-sans-'));
+
 const bundles = [
     {
         name: 'pdfjs',
@@ -51,6 +53,17 @@ const bundles = [
             for (const lang of languages) {
                 const file = `${lang}.traineddata.gz`;
                 await cp(path.join(modules, '@tesseract.js-data', lang, '4.0.0_best_int', file), path.join(out, 'lang', file));
+            }
+        },
+    },
+    {
+        name: 'fonts',
+        from: '@expo-google-fonts/noto-sans-tamil',
+        extra: scripts.join(),
+        copy: async (_src, out) => {
+            for (const script of scripts) {
+                const dir = path.join(modules, '@expo-google-fonts', script, '400Regular');
+                await cp(path.join(dir, readdirSync(dir).find((file) => file.endsWith('.ttf'))), path.join(out, `${script.slice('noto-sans-'.length)}.ttf`));
             }
         },
     },

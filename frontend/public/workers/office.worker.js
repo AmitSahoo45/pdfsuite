@@ -2,7 +2,8 @@
  * LibreOffice in the browser. Classic worker, because Emscripten's glue is loaded with importScripts.
  * It talks to the LibreOfficeKit C functions directly.
  *
- * in:  { id, data: ArrayBuffer, name: 'doc.docx', format: 'pdf', filter?: string }
+ * in:  { id, data: ArrayBuffer, name: 'doc.docx', format: 'pdf', filter?: string, fonts?: string[] }
+ *      `fonts` are scripts in /vendor/fonts. LibreOffice reads its fonts once, so only the first request can add them.
  * out: { id, type: 'progress', stage, loaded?, total? } | { id, type: 'done', data } | { id, type: 'error', message }
  */
 'use strict';
@@ -61,7 +62,7 @@ const unpack = (response, onBytes) => response.body
     }))
     .pipeThrough(new DecompressionStream('gzip'));
 
-const boot = async () => {
+const boot = async (scripts) => {
     const sizes = await (await fetchEngine('sizes.json')).json();
     const total = sizes['soffice.wasm'].packed + sizes['soffice.data'].packed;
     let loaded = 0;
@@ -103,11 +104,12 @@ const boot = async () => {
     for (const dir of ['/tmp', '/tmp/in', '/tmp/out']) {
         try { M.FS.mkdir(dir); } catch { /* already there */ }
     }
-    for (const font of ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf']) {
+    const fonts = [['/fonts/NotoSans-Regular.ttf'], ['/fonts/NotoSans-Bold.ttf'], ...scripts.map((script) => [`/vendor/fonts/${script}.ttf`, `NotoSans-${script}.ttf`])];
+    for (const [address, file = address.split('/').pop()] of fonts) {
         try {
-            const response = await fetch(`/fonts/${font}`);
+            const response = await fetch(address);
             if (!response.ok) continue;
-            M.FS.writeFile(`/instdir/share/fonts/truetype/${font}`, new Uint8Array(await response.arrayBuffer()));
+            M.FS.writeFile(`/instdir/share/fonts/truetype/${file}`, new Uint8Array(await response.arrayBuffer()));
         } catch { /* the built-in fonts still work */ }
     }
 
@@ -155,7 +157,7 @@ self.onmessage = (event) => {
     queue = queue.then(async () => {
         report = (progress) => postMessage({ id: request.id, type: 'progress', ...progress });
         try {
-            booting ??= boot();
+            booting ??= boot(request.fonts || []);
             await booting;
             report({ stage: 'convert' });
             const data = convert(request);
