@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 import { ChoiceList } from '@/components/ui/controls';
 import { runOperation } from '@/lib/runOperation';
@@ -23,42 +23,50 @@ export const readDocumentText = (file: OperationFile, context: OperationContext 
     return reading;
 };
 
-let asked: Promise<boolean> | null = null;
-const askCloud = () => {
-    asked ??= fetch('/api/ai').then(async (answer) => answer.ok && Boolean((await answer.json() as { cloud?: boolean }).cloud)).catch(() => { asked = null; return false; });
-    return asked;
-};
+/** Known since the site was built. The key itself stays on the server. */
+const CLOUD = process.env.CLOUD_AI === 'on';
 
 export interface EngineOptions {
-    /** Null while nothing here can do the work, undefined while that is being found out. */
+    /** Null when nothing here can do the work, undefined while that is being found out. */
     engine: Engine | null | undefined;
+    /** Whether the visitor chose the engine. Otherwise it follows what the browser can do. */
+    picked?: boolean;
 }
 
-/** Shows where the work can happen and keeps the choice valid. */
-export const EnginePicker = ({ engine, onEngine, device, limit }: { engine: EngineOptions['engine']; onEngine: (engine: Engine | null) => void; device: boolean | null; limit: number }) => {
-    const [cloud, setCloud] = useState<boolean | null>(null);
-    useEffect(() => { void askCloud().then(setCloud); }, []);
-    const ready = device !== null && cloud !== null;
-    const valid = (engine === 'device' && device) || (engine === 'cloud' && cloud);
-    useEffect(() => {
-        if (ready && !valid && engine !== null) onEngine(device ? 'device' : null);
-        // The cloud is never chosen for someone; they pick it themselves.
-        if (ready && engine === null && device) onEngine('device');
-    }, [device, engine, onEngine, ready, valid]);
+interface EnginePickerProps {
+    options: EngineOptions;
+    onChange: (patch: EngineOptions) => void;
+    /** Whether the AI of this browser can do it. Null while the browser finds out: the first time that can take a minute. */
+    device: boolean | null;
+    /** What the browser downloads before its AI can start. */
+    download: string;
+    /** Which browsers and computers have such an AI. */
+    needs: string;
+    /** Most text for the cloud, in characters. */
+    limit: number;
+}
 
-    if (!ready) return <p className="text-ink-soft" role="status">Checking what this browser can do.</p>;
-    if (!device && !cloud) return (
+/** Shows where the work can happen. Someone who does not choose gets this device when it can do it. */
+export const EnginePicker = ({ options: { engine, picked }, onChange, device, download, needs, limit }: EnginePickerProps) => {
+    const best = device === null ? undefined : device ? 'device' : CLOUD ? 'cloud' : null;
+    const keeps = picked && (engine === 'device' ? device : CLOUD);
+    useEffect(() => {
+        if (!keeps && (engine !== best || picked)) onChange({ engine: best, picked: false });
+    }, [best, engine, keeps, onChange, picked]);
+
+    if (!CLOUD && device === null) return <p className="text-ink-soft" role="status">Checking whether this browser has its own AI. The first time that can take a minute.</p>;
+    if (!CLOUD && !device) return (
         <div className="rounded-md bg-warn-soft p-3.5">
             <p className="font-semibold">This browser cannot do this</p>
-            <p className="mt-1">The tool uses the AI that is built into Chrome for computers, version 138 or later, on a machine with enough memory. Open this page there. For another language, Chrome may also not know this pair.</p>
+            <p className="mt-1">{needs}</p>
         </div>
     );
     return (
         <ChoiceList
-            label="Where should the AI run?" value={engine ?? ''} onChange={(value) => onEngine(value as Engine)}
+            label="Where should the AI run?" value={engine ?? ''} onChange={(value) => onChange({ engine: value as Engine, picked: true })}
             options={[
-                ...(device ? [{ value: 'device', label: 'On this device', hint: 'Nothing is sent. Chrome gets its AI model the first time.' }] : []),
-                ...(cloud ? [{ value: 'cloud', label: 'In the cloud', hint: `Better results. The text of up to ${Math.round(limit / 2500)} pages goes to an AI provider through our server. The file and its pictures stay here. We keep nothing; the provider may store the text for up to 30 days.` }] : []),
+                { value: 'device', label: 'On this device', disabled: !device, hint: device ? `Nothing is sent. ${download}` : device === null ? 'Checking this browser. The first time that can take a minute.' : `This browser cannot do this. ${needs}` },
+                ...(CLOUD ? [{ value: 'cloud', label: 'In the cloud, with Claude', hint: `Better results. The text of up to ${Math.round(limit / 2500)} pages goes through our server to Anthropic, the maker of Claude. The file and its pictures stay here. We keep nothing. Anthropic does not train on the text and normally deletes it within 30 days.` }] : []),
             ]}
         />
     );

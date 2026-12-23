@@ -51,6 +51,8 @@ class OfflineList {
 
 const nextConfig: NextConfig = {
     devIndicators: false,
+    // The pages learn at build time whether the cloud is set up, so they need not ask. The key stays on the server.
+    env: { CLOUD_AI: process.env.ANTHROPIC_API_KEY ? 'on' : 'off' },
     poweredByHeader: false,
     serverExternalPackages: ['@sparticuz/chromium', 'puppeteer-core'],
     outputFileTracingIncludes: {

@@ -26,7 +26,7 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 | `components/tool/tools/*` | What differs per tool. Simple ones are all in `simple.tsx`. |
 | `lib/workflow.ts`, `components/workflow/*` | Chains of tools. Passwords and pictures are never saved. |
 | `app/api/html-to-pdf` | Headless Chrome behind `lib/server/guardedProxy.ts`, which blocks private addresses |
-| `app/api/ai/*` | Cloud AI, off without the settings in the README |
+| `app/api/ai/*` | Claude in the cloud, off without a key. `lib/server/ai.ts` asks it. |
 | `public/sw.js`, `lib/offline.ts` | Offline copy. Only active in production builds. |
 | `app/globals.css` | Colours and type. `data-stock` picks the paper colour of a tool group. |
 

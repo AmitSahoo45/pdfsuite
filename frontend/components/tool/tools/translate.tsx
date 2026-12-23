@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ChoiceList, SelectField } from '@/components/ui/controls';
 import { TOOLS } from '@/constants/tools';
@@ -9,7 +9,7 @@ import { canUse, translatorApi } from '@/lib/deviceAi';
 import { guessLanguage } from '@/lib/guessLanguage';
 import { runOperation } from '@/lib/runOperation';
 import { startTranslator, translateInCloud, translateOnDevice, type Translated } from '@/service/aiService';
-import { CLOUD_LIMIT, type Engine, type TranslationOptions } from '@/types/ai';
+import { CLOUD_LIMIT, type TranslationOptions } from '@/types/ai';
 import type { PanelProps, ToolUi } from '@/types/workspace';
 
 import ToolWorkspace from '../ToolWorkspace';
@@ -50,10 +50,10 @@ const Panel = ({ options, onChange, files }: PanelProps<Options>) => {
     useEffect(() => {
         if (!source) return;
         let gone = false;
+        setDevice(null);
         void canUse(translatorApi(), { sourceLanguage: source, targetLanguage: target }).then((can) => { if (!gone) setDevice(can && source !== target); });
         return () => { gone = true; };
     }, [source, target]);
-    const onEngine = useCallback((engine: Engine | null) => onChange({ engine }), [onChange]);
 
     if (problem) return <p role="alert" className="text-danger">{problem}</p>;
     return (
@@ -64,7 +64,11 @@ const Panel = ({ options, onChange, files }: PanelProps<Options>) => {
                 label="What do you want back?" value={options.output} onChange={(output) => onChange({ output })}
                 options={[{ value: 'pdf', label: 'Translated PDF', hint: 'Same layout, new text.' }, { value: 'both', label: 'Both languages', hint: 'Each page, followed by its translation.' }, { value: 'word', label: 'Word file', hint: 'To correct the translation.' }]}
             />
-            <EnginePicker engine={options.engine} onEngine={onEngine} device={device} limit={CLOUD_LIMIT.translate} />
+            <EnginePicker
+                options={options} onChange={onChange} device={device} limit={CLOUD_LIMIT.translate}
+                download="The first time, your browser downloads the two languages."
+                needs="Chrome and Edge on computers can, for many pairs of languages."
+            />
         </>
     );
 };
@@ -75,7 +79,7 @@ const ui: ToolUi<Options> = {
     problem: (_files, { engine, source, target }) => {
         if (!source) return 'Reading the document.';
         if (source === target) return 'The document is already in this language.';
-        return engine === undefined ? 'Checking what this browser can do.' : engine === null ? 'Choose where the AI should run.' : null;
+        return engine === undefined ? 'Checking this browser.' : engine === null ? 'This browser cannot translate this pair of languages.' : null;
     },
     Panel,
     run: async ([file], { engine, source, target, output }, context) => {

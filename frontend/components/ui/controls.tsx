@@ -66,6 +66,7 @@ export interface Choice<Value> {
     value: Value;
     label: string;
     hint?: string;
+    disabled?: boolean;
 }
 
 /** Choices that need a word of explanation. */
@@ -76,8 +77,8 @@ export const ChoiceList = <Value extends string | number>({ label, value, onChan
             <legend className="mb-1.5 font-semibold">{label}</legend>
             <div className="space-y-1.5">
                 {options.map((option) => (
-                    <label key={option.value} className="flex cursor-pointer gap-3 rounded-md bg-well p-3 has-[:checked]:bg-band has-[:checked]:text-on-band has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ink">
-                        <input type="radio" name={name} className="mt-1 size-4.5 shrink-0 accent-(--action) focus:outline-none" checked={option.value === value} onChange={() => onChange(option.value)} />
+                    <label key={option.value} className="flex cursor-pointer gap-3 rounded-md bg-well p-3 has-[:checked]:bg-band has-[:checked]:text-on-band has-[:disabled]:cursor-default has-[:disabled]:text-ink-soft has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ink">
+                        <input type="radio" name={name} value={option.value} className="mt-1 size-4.5 shrink-0 accent-(--action) focus:outline-none" disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />
                         <span>
                             <span className="block font-semibold">{option.label}</span>
                             {option.hint && <span className="block text-[0.95rem] opacity-85">{option.hint}</span>}
@@ -98,7 +99,7 @@ export const Segmented = <Value extends string | number>({ label, value, onChang
             <div className="flex flex-wrap gap-1 rounded-md bg-well p-1">
                 {options.map((option) => (
                     <label key={option.value} title={option.title} className="flex min-h-9 flex-1 cursor-pointer items-center justify-center whitespace-nowrap rounded-sm px-3 text-center hover:bg-rule/50 has-[:checked]:bg-action has-[:checked]:font-semibold has-[:checked]:text-on-action has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ink">
-                        <input type="radio" name={name} className="sr-only" checked={option.value === value} onChange={() => onChange(option.value)} />
+                        <input type="radio" name={name} value={option.value} className="sr-only" checked={option.value === value} onChange={() => onChange(option.value)} />
                         {option.label}
                     </label>
                 ))}

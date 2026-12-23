@@ -39,7 +39,7 @@ const windows = new Map<string, { start: number; used: number }>();
 
 /**
  * Counts per visitor inside one server instance. It stops a loop in one browser; the hard limits are the
- * spending limit of the AI Gateway and the rate limit rules of the Vercel Firewall.
+ * spending limit of the AI key and the rate limit rule of the Vercel Firewall.
  */
 export const limitRate = (request: Request, name: string, allowed: number, cost = 1, seconds = 60): void => {
     const now = Date.now();

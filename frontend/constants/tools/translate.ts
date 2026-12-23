@@ -24,7 +24,11 @@ export const translateTool: ToolDefinition = {
     faqs: [
         {
             question: 'Does my document leave my device?',
-            answer: 'Not when the translator in your browser does the work. If your browser has none, you can choose the cloud. Only then the text goes to an AI provider through our server. We keep nothing; the provider may store it for a limited time, up to 30 days, but does not train on it.',
+            answer: 'Not when the translator in your browser does the work. If you use Claude in the cloud, the text goes through our server to Anthropic, the company that makes Claude, after you press “Send the text”. The file and its pictures stay here. We keep nothing. Anthropic does not train on the text and normally deletes it within 30 days.',
+        },
+        {
+            question: 'How can my browser do this by itself?',
+            answer: 'Chrome and Edge on computers bring their own AI along. They download it once. After that it works without the internet, an account or a key. Opera, Firefox and Safari do not offer one to websites yet.',
         },
         {
             question: 'Can I use it for official documents?',

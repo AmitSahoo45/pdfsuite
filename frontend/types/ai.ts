@@ -35,7 +35,7 @@ export interface TranslationOptions {
     output: 'pdf' | 'both' | 'word';
 }
 
-/** Most text that is sent to the cloud for one document. */
-export const CLOUD_LIMIT = { summarize: 400_000, translate: 300_000 } as const;
+/** Most text that is sent to the cloud for one document, about 100 and 60 pages. The owner of the site pays for it. */
+export const CLOUD_LIMIT = { summarize: 250_000, translate: 150_000 } as const;
 /** Most text in one translate request. */
 export const TRANSLATE_BATCH = 7000;

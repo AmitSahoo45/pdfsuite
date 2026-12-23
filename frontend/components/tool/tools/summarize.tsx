@@ -1,7 +1,7 @@
 'use client';
 
 import { Copy } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 
 import Button from '@/components/ui/button';
@@ -12,7 +12,7 @@ import { usePageSizes, usePdfDocument } from '@/hook/usePdfDocument';
 import { SUMMARY_LANGUAGES, canUse, summarizerApi } from '@/lib/deviceAi';
 import { guessLanguage } from '@/lib/guessLanguage';
 import { startSummarizers, summarizeInCloud, summarizeOnDevice } from '@/service/aiService';
-import { CLOUD_LIMIT, type Engine, type Summary, type SummaryLength } from '@/types/ai';
+import { CLOUD_LIMIT, type Summary, type SummaryLength } from '@/types/ai';
 import type { PanelProps, ToolFile, ToolUi } from '@/types/workspace';
 
 import { useWidth } from '../PageBoard';
@@ -37,6 +37,7 @@ const Panel = ({ options, onChange, files }: PanelProps<Options>) => {
     useEffect(() => {
         if (!blob) return;
         let gone = false;
+        setDevice(null);
         readDocumentText({ name, blob }).then(async ({ segments }) => {
             const source = guessLanguage(segments.map(({ text }) => text).join('\n'));
             const output = language === 'same' ? source : language;
@@ -48,14 +49,17 @@ const Panel = ({ options, onChange, files }: PanelProps<Options>) => {
         }).catch((error: Error) => { if (!gone) setProblem(error.message); });
         return () => { gone = true; };
     }, [blob, language, name, onChange]);
-    const onEngine = useCallback((engine: Engine | null) => onChange({ engine }), [onChange]);
 
     if (problem) return <p role="alert" className="text-danger">{problem}</p>;
     return (
         <>
             <Segmented label="Length" value={options.length} onChange={(length) => onChange({ length })} options={[{ value: 'short', label: 'Short' }, { value: 'medium', label: 'Medium' }, { value: 'long', label: 'Detailed' }]} />
             <SelectField label="Write the summary in" value={language} onChange={(value) => onChange({ language: value })} options={[{ value: 'same', label: 'Language of the document' }, ...LANGUAGES.map(({ code, name: label }) => ({ value: code, label }))]} />
-            <EnginePicker engine={options.engine} onEngine={onEngine} device={device} limit={CLOUD_LIMIT.summarize} />
+            <EnginePicker
+                options={options} onChange={onChange} device={device} limit={CLOUD_LIMIT.summarize}
+                download="The first time, your browser downloads its AI model of several GB."
+                needs="Chrome and Edge can, on computers with 16 GB of memory and 22 GB of free disk space, in English, Spanish, German, French and Japanese."
+            />
         </>
     );
 };
@@ -105,7 +109,7 @@ const Details = ({ details, files }: { details: unknown; files: ToolFile[] }) =>
 const ui: ToolUi<Options> = {
     defaults: { engine: undefined, source: null, length: 'medium', language: 'same' },
     action: (_files, { engine }) => (engine === 'cloud' ? 'Send the text and summarize' : 'Summarize PDF'),
-    problem: (_files, { engine }) => (engine === undefined ? 'Reading the document.' : engine === null ? 'Choose where the AI should run.' : null),
+    problem: (_files, { engine }) => (engine === undefined ? 'Checking this browser.' : engine === null ? 'This browser has no AI for this document.' : null),
     Panel,
     Details,
     detailsFirst: true,

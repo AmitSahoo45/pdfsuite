@@ -1,4 +1,4 @@
-/** The AI models that Chrome brings along. They run on this device; other browsers do not have them yet. */
+/** The AI models that Chrome and Edge bring along. They run on this device; Opera, Firefox and Safari do not offer them. */
 
 type Availability = 'unavailable' | 'downloadable' | 'downloading' | 'available';
 interface Monitor { addEventListener: (type: 'downloadprogress', listener: (event: { loaded: number }) => void) => void }

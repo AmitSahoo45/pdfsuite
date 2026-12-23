@@ -1,4 +1,3 @@
-import { MockLanguageModelV4 } from 'ai/test';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -111,42 +110,97 @@ describe('AI on the device', () => {
 });
 
 describe('AI in the cloud', () => {
-    const asked: string[] = [];
-    let answer: unknown;
+    interface Asked { url: string; key: string | null; body: { model: string; system: string; fallbacks?: string; output_config: { effort: string; format: { type: string } } } }
+    const asked: Asked[] = [];
+    /** What Claude answers, one entry per request: an answer, a reason to stop without one, or an error status. */
+    let answers: (object | string | number)[];
+    const events = (answer: object | string): string => {
+        const list = [
+            { type: 'message_start', message: { id: 'msg', type: 'message', role: 'assistant', model: 'claude', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+            { type: 'content_block_stop', index: 0 },
+            { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: typeof answer === 'string' ? '{"segments": [' : JSON.stringify(answer) } },
+            { type: 'content_block_stop', index: 1 },
+            { type: 'message_delta', delta: { stop_reason: typeof answer === 'string' ? answer : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } },
+            { type: 'message_stop' },
+        ];
+        return list.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+    };
     const call = (path: string, body: unknown, headers: Record<string, string> = { 'sec-fetch-site': 'same-origin' }) => new Request(`http://localhost${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
-    const model = new MockLanguageModelV4({
-        doGenerate: async ({ prompt }) => {
-            asked.push(JSON.stringify(prompt));
-            return { content: [{ type: 'text', text: JSON.stringify(answer) }], finishReason: { unified: 'stop', raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } }, warnings: [] };
-        },
-    });
+    const one = { target: 'de', segments: [{ id: 3, text: 'Harbour' }] };
+    const ask = async (body: unknown = one) => { const response = await translate(call('/api/ai/translate', body)); return { status: response.status, body: await response.json() }; };
+
     beforeEach(() => {
         asked.length = 0;
-        vi.stubEnv('AI_GATEWAY_API_KEY', 'test');
-        vi.stubGlobal('AI_SDK_DEFAULT_PROVIDER', { languageModel: () => model });
+        answers = [{ segments: [{ id: 3, text: 'Hafen' }] }];
+        for (const name of ['AI_MODEL', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN']) vi.stubEnv(name, '');
+        vi.stubEnv('ANTHROPIC_API_KEY', 'console-key');
+        vi.stubGlobal('fetch', async (url: string | URL, init: RequestInit) => {
+            const headers = new Headers(init.headers);
+            asked.push({ url: String(url), key: headers.get('authorization') ?? headers.get('x-api-key'), body: JSON.parse(String(init.body)) });
+            const answer = answers[Math.min(asked.length, answers.length) - 1];
+            if (typeof answer === 'number') return Response.json({ type: 'error', error: { type: 'some_error', message: 'no' } }, { status: answer, headers: { 'retry-after-ms': '1' } });
+            return new Response(events(answer), { headers: { 'Content-Type': 'text/event-stream' } });
+        });
     });
-    afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+    afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
     it('returns translations only for the pieces that were asked for', async () => {
-        answer = { segments: [{ id: 3, text: 'Hafen' }, { id: 9, text: 'extra' }] };
-        const response = await translate(call('/api/ai/translate', { target: 'de', segments: [{ id: 3, text: 'Harbour' }] }));
-        expect(await response.json()).toEqual({ segments: [{ id: 3, text: 'Hafen' }] });
-        expect(asked[0]).toContain('German');
+        answers = [{ segments: [{ id: 3, text: 'Hafen' }, { id: 9, text: 'extra' }] }];
+        expect(await ask()).toEqual({ status: 200, body: { segments: [{ id: 3, text: 'Hafen' }] } });
+        expect(asked).toHaveLength(1);
+        expect(asked[0].url).toMatch(/^https:\/\/api\.anthropic\.com\/v1\/messages/);
+        expect(asked[0].key).toContain('console-key');
+        expect(asked[0].body).toMatchObject({ model: 'claude-opus-5-6', fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema' } } });
+        expect(asked[0].body.system).toContain('German');
     });
 
     it('drops page numbers that the document does not have', async () => {
-        answer = { overview: 'Rules.', points: [{ text: 'Opens at eight.', pages: [7, 2, 2] }] };
+        answers = [{ overview: 'Rules.', points: [{ text: 'Opens at eight.', pages: [7, 2, 2] }] }];
         const response = await summarize(call('/api/ai/summarize', { length: 'short', language: 'same', pages: [{ page: 2, text: 'The office opens at eight.' }] }));
         expect(await response.json()).toEqual({ overview: 'Rules.', points: [{ text: 'Opens at eight.', pages: [2] }] });
     });
 
+    it('uses the model that the owner chose', async () => {
+        vi.stubEnv('AI_MODEL', 'claude-haiku-5-5');
+        await ask();
+        expect(asked[0].body.model).toBe('claude-haiku-5-5');
+    });
+
+    it('asks once more when the answer did not fit', async () => {
+        answers = ['schema_enforcement_failed', { segments: [{ id: 3, text: 'Hafen' }] }];
+        expect((await ask()).status).toBe(200);
+        answers = ['schema_enforcement_failed'];
+        expect((await ask()).status).toBe(502);
+        expect(asked).toHaveLength(4);
+    });
+
+    it('says why there is no answer', async () => {
+        answers = ['refusal'];
+        expect(await ask()).toEqual({ status: 422, body: { error: expect.stringContaining('declined') } });
+        answers = ['max_tokens'];
+        expect((await ask()).status).toBe(502);
+    });
+
+    it('tells the owner in the log when the account is the problem, and the visitor only that it does not work', async () => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => { });
+        for (const status of [401, 402, 429, 529]) {
+            asked.length = 0;
+            answers = [status];
+            const { status: answered, body } = await ask();
+            expect(answered).toBe(503);
+            expect(JSON.stringify(body)).not.toMatch(/key|billing|some_error/);
+        }
+        expect(log).toHaveBeenCalledTimes(4);
+        expect(JSON.stringify(log.mock.calls.map(([error]) => String(error)))).not.toContain('console-key');
+    });
+
     it('is closed to other sites, without a key and for wrong input', async () => {
-        const body = { target: 'de', segments: [{ id: 0, text: 'Harbour' }] };
-        expect((await translate(call('/api/ai/translate', body, { 'sec-fetch-site': 'cross-site' }))).status).toBe(403);
-        expect((await translate(call('/api/ai/translate', { ...body, target: 'xx' }))).status).toBe(400);
-        vi.stubEnv('AI_GATEWAY_API_KEY', '');
-        vi.stubEnv('AI_CLOUD', '');
-        expect((await translate(call('/api/ai/translate', body))).status).toBe(503);
+        expect((await translate(call('/api/ai/translate', one, { 'sec-fetch-site': 'cross-site' }))).status).toBe(403);
+        expect((await ask({ ...one, target: 'xx' })).status).toBe(400);
+        vi.stubEnv('ANTHROPIC_API_KEY', '');
+        expect((await ask()).status).toBe(503);
         expect(asked).toHaveLength(0);
     });
 });
