@@ -40,5 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# engines copied from node_modules by scripts/vendor.mjs
+# engines copied from node_modules by scripts/vendor.mjs, and their addresses
 /public/vendor/
+/constants/engines.json

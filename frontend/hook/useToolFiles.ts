@@ -6,10 +6,18 @@ import { useDropzone, type DropzoneState, type FileRejection } from 'react-dropz
 
 import { isAccepted, isPdf } from '@/lib/accepts';
 import { revokeBlobUrl } from '@/lib/blobUrls';
+import { isConnectionProblem } from '@/lib/connection';
+import { createLimit } from '@/lib/createLimit';
+import { saveCode } from '@/lib/offline';
 import { drawPdfPreview } from '@/lib/pdfPreview';
 import { uuid } from '@/lib/utils';
 import type { ToolDefinition } from '@/types/tool';
 import type { FileActions, ToolFile } from '@/types/workspace';
+
+const OFFLINE: Partial<ToolFile> = { status: 'broken', problem: 'The part that reads this file could not be downloaded. Check your connection, then add the file again.' };
+
+/** Reading happens in one worker and drawing on the page, so a few files at once finish sooner. */
+const AT_ONCE = 3;
 
 const inspect = async (file: File): Promise<Partial<ToolFile>> => {
     if (file.size === 0) return { status: 'broken', problem: 'This file is empty.' };
@@ -19,19 +27,17 @@ const inspect = async (file: File): Promise<Partial<ToolFile>> => {
             const { loadImagePreview } = await import('@/lib/imagePrepare');
             const { previewUrl, pages } = await loadImagePreview(file);
             return { status: 'ready', preview: previewUrl, pages: pages > 1 ? pages : null };
-        } catch {
+        } catch (error) {
+            if (isConnectionProblem(error)) return OFFLINE;
             return { status: 'broken', problem: /\.hei[cf]$/i.test(file.name) ? 'This browser cannot open HEIC photos. Use Safari, or save it as JPG first.' : 'This picture could not be read.' };
         }
     }
     try {
-        const { pages, preview } = await drawPdfPreview(file);
-        // Opened without a password, but with limits on what may be done with it.
-        const { readTrailerEncryption } = await import('@/lib/pdfEncryption');
-        const limited = readTrailerEncryption(new Uint8Array(await file.arrayBuffer())) === true;
+        const { pages, preview, limited } = await drawPdfPreview(file);
         return limited ? { status: 'locked', problem: 'limits', pages, preview } : { status: 'ready', pages, preview };
     } catch (error) {
-        const name = error instanceof Error ? error.name : '';
-        if (name === 'PasswordException') return { status: 'locked' };
+        if (error instanceof Error && error.name === 'PasswordException') return { status: 'locked' };
+        if (isConnectionProblem(error)) return OFFLINE;
         return { status: 'broken', problem: 'This PDF is damaged. Repair PDF may be able to save it.' };
     }
 };
@@ -46,7 +52,7 @@ export interface ToolFiles {
 export const useToolFiles = (tool: Pick<ToolDefinition, 'accept' | 'maxFiles' | 'maxFileSizeMB' | 'inputNoun' | 'name'>): ToolFiles => {
     const [files, setFiles] = useState<ToolFile[]>([]);
     const current = useRef<ToolFile[]>([]);
-    const queue = useRef<Promise<void>>(Promise.resolve());
+    const inTurn = useRef(createLimit(AT_ONCE));
     const ascending = useRef(true);
 
     const update = useCallback((change: (files: ToolFile[]) => ToolFile[]) => {
@@ -82,11 +88,11 @@ export const useToolFiles = (tool: Pick<ToolDefinition, 'accept' | 'maxFiles' | 
             if (single) list.forEach((file) => revokeBlobUrl(file.preview));
             return single ? added : [...list, ...added];
         });
-        // One at a time keeps memory low when many files arrive together.
-        for (const file of added)
-            queue.current = queue.current.then(async () => {
-                if (current.current.some(({ id }) => id === file.id)) patch(file.id, await inspect(file.blob));
-            }).catch(() => patch(file.id, { status: 'broken', problem: 'This file could not be read.' }));
+        const reading = added.map((file) => inTurn.current(async () => {
+            if (current.current.some(({ id }) => id === file.id)) patch(file.id, await inspect(file.blob));
+        }).catch(() => patch(file.id, { status: 'broken', problem: 'This file could not be read.' })));
+        // Not before, because the files come first.
+        void Promise.all(reading).then(saveCode);
     }, [patch, tool, update]);
 
     const onDropRejected = useCallback((rejections: FileRejection[]) => {

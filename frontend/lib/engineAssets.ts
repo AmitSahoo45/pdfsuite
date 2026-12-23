@@ -1,3 +1,8 @@
+import engines from '@/constants/engines.json';
+
+/** Folders of the engines, written by scripts/vendor.mjs. A name changes with the content, so a kept copy is never out of date. */
+export const ENGINES = engines;
+
 /** Loads files from /public in the browser, in workers and in Node tests. */
 const isNode = typeof process !== 'undefined' && Boolean(process.versions?.node) && typeof window === 'undefined'
     && typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === 'undefined';

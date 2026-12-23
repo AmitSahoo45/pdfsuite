@@ -1,4 +1,6 @@
-/** Writing systems that Noto Sans does not cover, each with its own font file in /vendor/fonts. */
+import { ENGINES } from './engineAssets';
+
+/** Writing systems that Noto Sans does not cover, each with its own font file in /vendor. */
 const SCRIPTS: [string, RegExp][] = [
     ['jp', /[\u3040-\u30ff]/], ['kr', /[\u1100-\u11ff\uac00-\ud7af]/], ['sc', /[\u3400-\u9fff\uf900-\ufaff]/],
     ['arabic', /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/], ['hebrew', /[\u0590-\u05ff\ufb1d-\ufb4f]/],
@@ -9,4 +11,4 @@ const SCRIPTS: [string, RegExp][] = [
 
 export const scriptsIn = (text: string): string[] => SCRIPTS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
 
-export const scriptFontPath = (script: string): string => `/vendor/fonts/${script}.ttf`;
+export const scriptFontPath = (script: string): string => `${ENGINES.fonts}/${script}.ttf`;

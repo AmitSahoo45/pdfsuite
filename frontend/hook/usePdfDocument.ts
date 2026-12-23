@@ -21,7 +21,7 @@ export const usePdfDocument = (file: Blob | null): { doc: PdfjsDocument | null; 
         (async () => {
             try {
                 const { openPdfjs } = await import('@/lib/pdfjs');
-                opened = await openPdfjs(new Uint8Array(await file.arrayBuffer()));
+                opened = await openPdfjs(file);
                 if (gone) void opened.destroy();
                 else setState({ doc: opened, failed: false });
             } catch {
@@ -52,7 +52,7 @@ export const usePdfDocuments = (files: { id: string; blob: Blob }[]): Record<str
             }
         for (const [id, blob] of wanted) {
             if (open.current.has(id)) continue;
-            const doc = blob.arrayBuffer().then(async (data) => (await import('@/lib/pdfjs')).openPdfjs(new Uint8Array(data)));
+            const doc = import('@/lib/pdfjs').then(({ openPdfjs }) => openPdfjs(blob));
             open.current.set(id, { blob, doc });
             doc.then((opened) => { if (open.current.get(id)?.doc === doc) setDocs((old) => ({ ...old, [id]: opened })); }).catch(() => { /* its card shows the problem */ });
         }

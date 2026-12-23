@@ -5,7 +5,7 @@ export interface Language {
     device: boolean;
 }
 
-/** Every language here has a font in /vendor/fonts, so its text can be written into a PDF. */
+/** Every language here has a font in /vendor, so its text can be written into a PDF. */
 export const LANGUAGES: Language[] = [
     { code: 'ar', name: 'Arabic', device: true }, { code: 'bn', name: 'Bengali', device: true }, { code: 'bg', name: 'Bulgarian', device: true },
     { code: 'zh', name: 'Chinese (Simplified)', device: true }, { code: 'hr', name: 'Croatian', device: true }, { code: 'cs', name: 'Czech', device: true },

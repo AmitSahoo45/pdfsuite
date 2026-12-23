@@ -1,4 +1,5 @@
-import { runsInNode } from './engineAssets';
+import { ENGINES, runsInNode } from './engineAssets';
+import { scriptFontPath } from './scriptFonts';
 
 type Reply =
     | { id: number; type: 'progress'; stage: 'download' | 'start' | 'convert'; loaded?: number; total?: number }
@@ -44,7 +45,7 @@ export const convertOffice = ({ data, name, format, filter, scripts, signal, onP
         scripts = [...new Set(all)];
     }
     if (!worker) {
-        worker = new Worker(new URL('/workers/office.worker.js', self.location.origin));
+        worker = new Worker(new URL('../worker/office.worker.js', import.meta.url));
         loadedScripts = new Set(scripts);
     }
     const active = worker;
@@ -81,6 +82,7 @@ export const convertOffice = ({ data, name, format, filter, scripts, signal, onP
         active.addEventListener('error', onError);
         signal?.addEventListener('abort', onAbort);
         const copy = data.slice().buffer;
-        active.postMessage({ id, data: copy, name, format, filter, fonts: scripts }, [copy]);
+        const fonts = ['/fonts/NotoSans-Regular.ttf', '/fonts/NotoSans-Bold.ttf', ...scripts.map(scriptFontPath)];
+        active.postMessage({ id, data: copy, name, format, filter, base: ENGINES.office, fonts }, [copy]);
     });
 };

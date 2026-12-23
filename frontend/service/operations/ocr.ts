@@ -1,7 +1,7 @@
 import type { PDFDocument } from 'pdf-lib';
 
 import { encodeCanvas, releaseCanvas } from '@/lib/canvas';
-import { assetBase, runsInNode } from '@/lib/engineAssets';
+import { ENGINES, assetBase, runsInNode } from '@/lib/engineAssets';
 import { addInvisibleWords, type PlacedWord } from '@/lib/invisibleText';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { openPdfjs, renderPdfjsPage } from '@/lib/pdfjs';
@@ -24,9 +24,10 @@ type TesseractWorker = import('tesseract.js').Worker;
 const startWorker = async (languages: OcrLanguage[], onStart: (fraction: number) => void): Promise<TesseractWorker> => {
     const { createWorker } = await import('tesseract.js');
     return createWorker(languages, 1, {
-        ...(runsInNode ? {} : { workerPath: assetBase('/vendor/tesseract/worker.min.js'), corePath: assetBase('/vendor/tesseract/core/'), workerBlobURL: false }),
-        langPath: assetBase('/vendor/tesseract/lang/').replace(/\/$/, ''),
-        cacheMethod: runsInNode ? 'none' : 'write',
+        ...(runsInNode ? {} : { workerPath: assetBase(`${ENGINES.tesseract}/worker.min.js`), corePath: assetBase(`${ENGINES.tesseract}/core/`), workerBlobURL: false }),
+        langPath: assetBase(`${ENGINES.tesseract}/lang`),
+        // The browser keeps the packed file already; Tesseract would add an unpacked copy.
+        cacheMethod: 'none',
         gzip: true,
         logger: ({ status, progress }) => { if (status.startsWith('loading')) onStart(progress); },
     });

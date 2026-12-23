@@ -1,7 +1,7 @@
 import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, decodePDFRawStream, type PDFObject, type PDFPage } from 'pdf-lib';
 
 import { contentOf, pageContent, tokens } from '@/lib/contentStream';
-import { loadAsset } from '@/lib/engineAssets';
+import { ENGINES, loadAsset } from '@/lib/engineAssets';
 import { fontkit } from '@/lib/fontkit';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { openPdfjs } from '@/lib/pdfjs';
@@ -100,7 +100,7 @@ const embedSans = async (doc: PDFDocument, font: PDFDict, cache: Map<string, { f
     const encoding = font.lookup(N('Encoding'));
     if (!style || nameText(font.lookup(N('Subtype'))) === 'Type0' || (encoding && nameText(encoding) !== 'WinAnsiEncoding')) return false;
     if (!cache.has(style)) {
-        const bytes = await loadAsset(`/vendor/pdfjs/standard_fonts/LiberationSans-${style}.ttf`);
+        const bytes = await loadAsset(`${ENGINES.pdfjs}/standard_fonts/LiberationSans-${style}.ttf`);
         const opened = (fontkit as unknown as { create: (data: Uint8Array) => { unitsPerEm: number; ascent: number; descent: number; bbox: { minX: number; minY: number; maxX: number; maxY: number }; glyphForCodePoint: (code: number) => { advanceWidth: number } } }).create(bytes);
         const scale = 1000 / opened.unitsPerEm;
         const latin = new TextDecoder('windows-1252');

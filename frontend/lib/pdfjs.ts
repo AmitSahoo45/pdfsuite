@@ -1,11 +1,10 @@
 import { MAX_CANVAS_PIXELS, createCanvas, get2d, prepareCanvas, type AnyCanvas } from './canvas';
-import { assetBase, runsInNode } from './engineAssets';
+import { ConnectionError } from './connection';
+import { ENGINES, assetBase, loadAsset, runsInNode } from './engineAssets';
 
 export type PdfjsModule = typeof import('pdfjs-dist');
 export type PdfjsDocument = Awaited<ReturnType<PdfjsModule['getDocument']>['promise']>;
 export type PdfjsPage = Awaited<ReturnType<PdfjsDocument['getPage']>>;
-
-export const PDFJS_WORKER_SRC = '/vendor/pdfjs/pdf.worker.min.mjs';
 
 const inWorker = typeof document === 'undefined' && !runsInNode;
 
@@ -15,10 +14,12 @@ export const loadPdfjs = (): Promise<PdfjsModule> => {
     loader ??= (async () => {
         await prepareCanvas();
         if (runsInNode) return import(/* webpackIgnore: true */ 'pdfjs-dist/legacy/build/pdf.mjs') as unknown as Promise<PdfjsModule>;
-        const pdfjs = await import('pdfjs-dist');
-        pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SRC;
-        return pdfjs;
-    })();
+        return import('pdfjs-dist');
+    })().catch((error) => {
+        // The next file tries again.
+        loader = null;
+        throw error;
+    });
     return loader;
 };
 
@@ -59,40 +60,76 @@ const workerDocument = () => ({
     createElement: (tag: string) => (tag === 'canvas' ? createCanvas(1, 1) : { style: {}, remove() { } }),
 });
 
-let engine: InstanceType<PdfjsModule['PDFWorker']> | null = null;
+interface Engine {
+    worker: InstanceType<PdfjsModule['PDFWorker']>;
+    /** Files that are being opened. pdf.js would wait for ever when its worker is gone. */
+    opening: Set<(error: Error) => void>;
+}
+
+let engine: Engine | null = null;
 
 /**
- * Inside a worker pdf.js looks for `window`, fails, and then runs its engine in place, where its messages
- * mix with ours. A worker of our own avoids that; all files of one run share it.
+ * One worker reads all files. Starting one takes longer than reading a small file. And inside a worker, pdf.js would
+ * look for `window`, fail, and run its engine in place, where its messages mix with ours.
  */
-const engineOf = ({ PDFWorker }: PdfjsModule) => {
-    engine ??= new PDFWorker({ port: new Worker(PDFJS_WORKER_SRC, { type: 'module' }) as unknown as null });
-    return engine;
+const engineOf = ({ PDFWorker }: PdfjsModule): Engine => {
+    if (engine) return engine;
+    const port = new Worker(`${ENGINES.pdfjs}/pdf.worker.min.mjs`, { type: 'module' });
+    const own: Engine = { worker: new PDFWorker({ port: port as unknown as null }), opening: new Set() };
+    port.addEventListener('error', ({ message }) => {
+        if (engine === own) engine = null;
+        // Without a message the worker never arrived.
+        const problem = message ? new Error(message) : new ConnectionError('The part that reads PDFs could not be downloaded. Check your connection and try again.');
+        own.opening.forEach((fail) => fail(problem));
+        own.opening.clear();
+        if (!message) port.terminate();
+    });
+    engine = own;
+    return own;
 };
 
-export const openPdfjs = async (data: Uint8Array, password?: string): Promise<PdfjsDocument> => {
+/** Gets everything that opening a file needs, before there is a file. */
+export const warmPdfjs = async (): Promise<void> => {
+    engineOf(await loadPdfjs());
+    // Pictures with a colour profile need these two, and the worker stands still while it fetches them.
+    await Promise.all(['wasm/qcms_bg.wasm', 'iccs/CGATS001Compat-v2-micro.icc'].map((path) => loadAsset(`${ENGINES.pdfjs}/${path}`)));
+};
+
+export const openPdfjs = async (source: Uint8Array | Blob, password?: string): Promise<PdfjsDocument> => {
     const pdfjs = await loadPdfjs();
-    // pdf.js hands the buffer to its own worker, so it always gets a copy.
+    // pdf.js hands the bytes to its worker, so it gets a copy of an array that someone else holds.
+    const data = source instanceof Blob ? new Uint8Array(await source.arrayBuffer()) : source.slice();
+    const shared = runsInNode ? null : engineOf(pdfjs);
     const task = pdfjs.getDocument({
-        data: data.slice(),
+        data,
         password,
         verbosity: 0,
         useSystemFonts: !runsInNode,
         isEvalSupported: false,
-        cMapUrl: assetBase('/vendor/pdfjs/cmaps/'),
+        cMapUrl: assetBase(`${ENGINES.pdfjs}/cmaps/`),
         cMapPacked: true,
-        standardFontDataUrl: assetBase('/vendor/pdfjs/standard_fonts/'),
-        wasmUrl: assetBase('/vendor/pdfjs/wasm/'),
-        iccUrl: assetBase('/vendor/pdfjs/iccs/'),
+        standardFontDataUrl: assetBase(`${ENGINES.pdfjs}/standard_fonts/`),
+        wasmUrl: assetBase(`${ENGINES.pdfjs}/wasm/`),
+        iccUrl: assetBase(`${ENGINES.pdfjs}/iccs/`),
+        ...(shared ? { worker: shared.worker } : {}),
         ...(inWorker ? {
-            worker: engineOf(pdfjs),
             ownerDocument: workerDocument() as unknown as HTMLDocument,
             CanvasFactory: WorkerCanvasFactory,
             FilterFactory: WorkerFilterFactory,
             useWorkerFetch: true,
         } : {}),
     });
-    return task.promise;
+    if (!shared) return task.promise;
+    return new Promise((resolve, reject) => {
+        shared.opening.add(reject);
+        task.promise.then(resolve, reject).finally(() => shared.opening.delete(reject));
+    });
+};
+
+/** Opened without a password, although it is encrypted: whoever made the file limited what may be done with it. */
+export const hasLimits = async (doc: PdfjsDocument): Promise<boolean> => {
+    const { info } = await doc.getMetadata();
+    return Boolean((info as { EncryptFilterName?: string | null }).EncryptFilterName);
 };
 
 export interface RenderOptions {

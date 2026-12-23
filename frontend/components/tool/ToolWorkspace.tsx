@@ -7,8 +7,10 @@ import { useToolFiles } from '@/hook/useToolFiles';
 import { useToolRun } from '@/hook/useToolRun';
 import { count, formatBytes } from '@/lib/format';
 import { takeHandoff } from '@/lib/handoff';
-import { runOperation } from '@/lib/runOperation';
+import { dropSpare, runOperation } from '@/lib/runOperation';
 import { cn } from '@/lib/utils';
+import { warmTool } from '@/lib/warmUp';
+import { whenIdle } from '@/lib/whenIdle';
 import type { OperationId } from '@/types/operation';
 import type { ToolDefinition } from '@/types/tool';
 import type { ToolUi } from '@/types/workspace';
@@ -55,6 +57,11 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
 
     const working = files.length > 0;
     useWorkspaceFlag(working);
+
+    // Again after each run, because a run uses up its worker.
+    const resting = state.phase === 'idle' || state.phase === 'failed';
+    useEffect(() => (resting ? whenIdle(() => warmTool(tool)) : undefined), [resting, tool]);
+    useEffect(() => dropSpare, []);
 
     const problem = useMemo(() => {
         const minimum = ui.minFiles ?? 1;

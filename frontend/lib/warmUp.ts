@@ -1,0 +1,29 @@
+import type { JobId } from '@/types/operation';
+import type { ToolDefinition, ToolId } from '@/types/tool';
+
+import { savesData } from './offline';
+import { warmOperation } from './runOperation';
+
+/** The first job of tools that are not a job themselves. */
+const FIRST_JOB: Partial<Record<ToolId, JobId>> = { summarize: 'document-text', translate: 'document-text' };
+
+const quietly = (work: Promise<unknown>[]) => { void Promise.all(work).catch(() => { /* fetched again when it is needed, with a message if that fails too */ }); };
+
+const reader = () => [import('./canvas'), import('./pdfjs').then(({ warmPdfjs }) => warmPdfjs())];
+
+/** Gets the code and engines of a tool while someone still picks a file, so that adding it and pressing the button start at once. */
+export const warmTool = ({ id, accept }: Pick<ToolDefinition, 'id' | 'accept'>): void => {
+    if (savesData()) return;
+    const types = Object.keys(accept);
+    quietly([
+        ...(types.includes('application/pdf') ? reader() : []),
+        ...(types.some((type) => type.startsWith('image/')) ? [import('./imagePrepare')] : []),
+    ]);
+    warmOperation(FIRST_JOB[id] ?? id as JobId);
+};
+
+/** The same on the home page: what reads dropped files, and the screen that most tools share. */
+export const warmHome = (): void => {
+    if (savesData()) return;
+    quietly([import('./readFacts'), ...reader(), import('@/components/tool/ToolWorkspace'), import('@/components/tool/tools/simple')]);
+};

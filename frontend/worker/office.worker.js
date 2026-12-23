@@ -2,13 +2,13 @@
  * LibreOffice in the browser. Classic worker, because Emscripten's glue is loaded with importScripts.
  * It talks to the LibreOfficeKit C functions directly.
  *
- * in:  { id, data: ArrayBuffer, name: 'doc.docx', format: 'pdf', filter?: string, fonts?: string[] }
- *      `fonts` are scripts in /vendor/fonts. LibreOffice reads its fonts once, so only the first request can add them.
+ * in:  { id, data: ArrayBuffer, name: 'doc.docx', format: 'pdf', filter?: string, base: string, fonts: string[] }
+ *      `base` is the folder of LibreOffice, `fonts` are addresses. LibreOffice reads its fonts once, so only the first request can add them.
  * out: { id, type: 'progress', stage, loaded?, total? } | { id, type: 'done', data } | { id, type: 'error', cause: 'download' | 'start' | 'file', message }
  */
 'use strict';
 
-const BASE = '/vendor/office/';
+let base = '';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -56,7 +56,7 @@ const download = (file, size, onBytes) => {
     const connect = async () => {
         abort = new AbortController();
         const headers = offset > 0 ? { Range: `bytes=${offset}-`, ...(tag ? { 'If-Range': tag } : {}) } : {};
-        const response = await inTime(fetch(BASE + file, { headers, signal: abort.signal }));
+        const response = await inTime(fetch(`${base}/${file}`, { headers, signal: abort.signal }));
         if (response.status !== (offset > 0 ? 206 : 200)) throw new DownloadError(`status ${response.status}`);
         tag = response.headers.get('etag') ?? '';
         if (tag.startsWith('W/')) tag = '';
@@ -88,8 +88,8 @@ const download = (file, size, onBytes) => {
     }).pipeThrough(new DecompressionStream('gzip'));
 };
 
-const boot = async (scripts) => {
-    const sizes = await inTime(fetch(`${BASE}sizes.json`).then((response) => response.json())).catch(() => { throw new DownloadError('sizes'); });
+const boot = async (fonts) => {
+    const sizes = await inTime(fetch(`${base}/sizes.json`).then((response) => response.json())).catch(() => { throw new DownloadError('sizes'); });
     const total = sizes['soffice.wasm'].packed + sizes['soffice.data'].packed;
     let loaded = 0;
     const onBytes = (count) => {
@@ -105,8 +105,8 @@ const boot = async (scripts) => {
 
     await new Promise((resolve, reject) => {
         self.Module = {
-            mainScriptUrlOrBlob: `${BASE}soffice.js`,
-            locateFile: (file) => BASE + (file.includes('.worker.') ? 'soffice.worker.js' : file),
+            mainScriptUrlOrBlob: `${base}/soffice.js`,
+            locateFile: (file) => `${base}/${file.includes('.worker.') ? 'soffice.worker.js' : file}`,
             getPreloadedPackage: () => data,
             // More threads than Emscripten's pool holds would wait for workers that cannot start.
             preRun: [() => { self.Module.ENV.MAX_CONCURRENCY = '1'; }],
@@ -121,19 +121,18 @@ const boot = async (scripts) => {
             onRuntimeInitialized: resolve,
             onAbort: (reason) => reject(new Error(`The converter stopped: ${reason}`)),
         };
-        importScripts(`${BASE}soffice.js`);
+        importScripts(`${base}/soffice.js`);
     });
     M = self.Module;
 
     for (const dir of ['/tmp', '/tmp/in', '/tmp/out']) {
         try { M.FS.mkdir(dir); } catch { /* already there */ }
     }
-    const fonts = [['/fonts/NotoSans-Regular.ttf'], ['/fonts/NotoSans-Bold.ttf'], ...scripts.map((script) => [`/vendor/fonts/${script}.ttf`, `NotoSans-${script}.ttf`])];
-    for (const [address, file = address.split('/').pop()] of fonts) {
+    for (const address of fonts) {
         try {
             const response = await fetch(address);
             if (!response.ok) continue;
-            M.FS.writeFile(`/instdir/share/fonts/truetype/${file}`, new Uint8Array(await response.arrayBuffer()));
+            M.FS.writeFile(`/instdir/share/fonts/truetype/${address.split('/').pop()}`, new Uint8Array(await response.arrayBuffer()));
         } catch { /* the built-in fonts still work */ }
     }
 
@@ -181,7 +180,8 @@ self.onmessage = (event) => {
     queue = queue.then(async () => {
         report = (progress) => postMessage({ id: request.id, type: 'progress', ...progress });
         try {
-            booting ??= boot(request.fonts || []);
+            base = request.base;
+            booting ??= boot(request.fonts);
             await booting;
             report({ stage: 'convert' });
             const data = convert(request);

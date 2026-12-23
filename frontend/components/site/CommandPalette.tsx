@@ -20,14 +20,16 @@ const CommandPalette = () => {
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
     const listId = useId();
+    const [isOpen, setIsOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [active, setActive] = useState(0);
 
-    const results = useMemo(() => searchTools(query), [query]);
+    const results = useMemo(() => (isOpen ? searchTools(query) : []), [isOpen, query]);
 
     const open = useCallback(() => {
         const dialog = dialogRef.current;
         if (!dialog || dialog.open) return;
+        setIsOpen(true);
         setQuery('');
         setActive(0);
         dialog.showModal();
@@ -83,6 +85,7 @@ const CommandPalette = () => {
         <dialog
             ref={dialogRef}
             aria-label="Find a tool"
+            onClose={() => setIsOpen(false)}
             onClick={(event) => {
                 if (event.target === event.currentTarget) close();
             }}
@@ -135,7 +138,7 @@ const CommandPalette = () => {
                     </li>
                 ))}
             </ul>
-            {results.length === 0 && (
+            {isOpen && results.length === 0 && (
                 <p role="status" className="px-5 pb-6 pt-2 text-ink-soft">
                     No tool does that yet. Try a shorter word, such as “merge” or “sign”.
                 </p>

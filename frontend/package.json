@@ -11,7 +11,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "pretypecheck": "npm run vendor",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run vendor",
     "test": "node scripts/test.mjs"
   },
   "dependencies": {

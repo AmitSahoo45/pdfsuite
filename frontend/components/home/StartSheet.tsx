@@ -9,9 +9,11 @@ import Button from '@/components/ui/button';
 import { TOOLS, getToolGroup, toolPath } from '@/constants/tools';
 import { isAccepted } from '@/lib/accepts';
 import { count, formatBytes } from '@/lib/format';
-import { takeSharedFiles } from '@/lib/offline';
+import { saveCode, takeSharedFiles } from '@/lib/offline';
 import { setHandoff } from '@/lib/handoff';
 import { suggestTools, type Suggestion } from '@/lib/suggestTools';
+import { warmHome } from '@/lib/warmUp';
+import { whenIdle } from '@/lib/whenIdle';
 
 /** More files than this are taken along, but not looked at. */
 const LOOK_AT = 30;
@@ -29,6 +31,8 @@ const StartSheet = () => {
     const heading = useRef<HTMLHeadingElement>(null);
     const latest = useRef<File[] | null>(null);
 
+    useEffect(() => whenIdle(warmHome), []);
+
     const look = async (files: File[]) => {
         if (files.length === 0) return;
         latest.current = files;
@@ -37,6 +41,7 @@ const StartSheet = () => {
         const facts = [];
         // One after another, so that many large files do not fill the memory.
         for (const file of files.slice(0, LOOK_AT)) facts.push(await readFacts(file));
+        saveCode();
         if (latest.current !== files) return;
         setFound({ files, pages: facts.every(({ pages }) => pages !== null) && files.length <= LOOK_AT ? facts.reduce((sum, { pages }) => sum + (pages ?? 0), 0) : null, suggestions: suggestTools(facts) });
     };

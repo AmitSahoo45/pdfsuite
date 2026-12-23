@@ -1,8 +1,7 @@
 import { languageName } from '@/constants/languages';
 
 import { guessLanguage } from './guessLanguage';
-import { readTrailerEncryption } from './pdfEncryption';
-import { openPdfjs } from './pdfjs';
+import { hasLimits, openPdfjs } from './pdfjs';
 import { kindOf, type FileFacts } from './suggestTools';
 
 /** Pages that are looked at. Enough to tell a scan from a text, and fast for long files. */
@@ -10,10 +9,9 @@ const SAMPLE = 3;
 
 const readPdf = async (file: File): Promise<Omit<FileFacts, 'kind' | 'size'>> => {
     const nothing = { pages: null, hasText: true, fields: 0, language: null };
-    const bytes = new Uint8Array(await file.arrayBuffer());
     let doc: Awaited<ReturnType<typeof openPdfjs>>;
     try {
-        doc = await openPdfjs(bytes);
+        doc = await openPdfjs(file);
     } catch (error) {
         return { ...nothing, state: error instanceof Error && error.name === 'PasswordException' ? 'locked' : 'broken' };
     }
@@ -26,7 +24,7 @@ const readPdf = async (file: File): Promise<Omit<FileFacts, 'kind' | 'size'>> =>
         const fields = Object.values(await doc.getFieldObjects().catch(() => null) ?? {}).filter(([first]) => first && (first as { type?: string }).type !== 'button').length;
         const language = guessLanguage(text);
         return {
-            state: readTrailerEncryption(bytes) === true ? 'limited' : 'fine',
+            state: await hasLimits(doc) ? 'limited' : 'fine',
             pages: doc.numPages,
             hasText: text.replace(/\s/g, '').length > 20,
             fields,

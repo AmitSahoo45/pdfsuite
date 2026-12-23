@@ -1,3 +1,5 @@
+import { loadPdfjs } from '@/lib/pdfjs';
+import { warmQpdf } from '@/lib/qpdf';
 import type { JobId, Operation } from '@/types/operation';
 
 type Loader = () => Promise<{ run: Operation<never> }>;
@@ -34,6 +36,18 @@ const LOADERS: Record<JobId, Loader> = {
     compare: () => import('./compare'),
     'document-text': () => import('./document-text'),
     'write-translation': () => import('./write-translation'),
+};
+
+/** Engines that a job loads only while it runs. */
+const ENGINES_OF: Partial<Record<JobId, (() => Promise<unknown>)[]>> = {
+    compress: [warmQpdf], protect: [warmQpdf], unlock: [warmQpdf], redact: [loadPdfjs, warmQpdf], repair: [loadPdfjs, warmQpdf],
+    ocr: [loadPdfjs], 'pdf-to-jpg': [loadPdfjs], 'pdf-to-word': [loadPdfjs], 'pdf-to-excel': [loadPdfjs], 'pdf-to-powerpoint': [loadPdfjs],
+    'pdf-to-markdown': [loadPdfjs], 'pdf-to-pdfa': [loadPdfjs], compare: [loadPdfjs], 'document-text': [loadPdfjs], 'write-translation': [loadPdfjs],
+};
+
+/** Loads everything a job needs before there is a file. */
+export const warmOperation = async (id: JobId): Promise<void> => {
+    await Promise.all([LOADERS[id](), ...(ENGINES_OF[id] ?? []).map((load) => load())]);
 };
 
 export const loadOperation = async (id: JobId): Promise<Operation<unknown>> => (await LOADERS[id]()).run as Operation<unknown>;

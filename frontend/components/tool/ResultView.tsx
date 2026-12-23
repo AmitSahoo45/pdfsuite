@@ -34,7 +34,7 @@ const usePreview = (file: ResultFile, edge: number): string | null => {
         if (file.mimeType !== 'application/pdf') return;
         let gone = false;
         let made: string | null = null;
-        drawPdfPreview(file.blob, { edge }).then(({ preview }) => {
+        drawPdfPreview(file.blob, edge).then(({ preview }) => {
             made = preview;
             if (gone) revokeBlobUrl(made);
             else setUrl(made);

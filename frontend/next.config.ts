@@ -36,14 +36,18 @@ const securityHeaders = [
     ...(isProduction ? [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }] : []),
 ];
 
-/** Writes the names of all build files to one list, which the service worker reads to save the app for offline use. */
+/** Writes the names of all build files to one list, which the service worker reads to save the app on a device. */
 class OfflineList {
+    constructor(private readonly build: string) { }
+
     apply(compiler: webpack.Compiler) {
         const { Compilation, sources } = compiler.webpack;
         compiler.hooks.compilation.tap('OfflineList', (compilation: webpack.Compilation) => {
             compilation.hooks.processAssets.tap({ name: 'OfflineList', stage: Compilation.PROCESS_ASSETS_STAGE_REPORT }, (assets: Record<string, unknown>) => {
-                const files = Object.keys(assets).filter((name) => /^static\/.+\.(m?js|css|woff2|wasm)$/.test(name)).map((name) => `/_next/${name}`);
-                if (compilation.compiler === compiler) compilation.emitAsset('static/offline.json', new sources.RawSource(JSON.stringify(files)));
+                const files = Object.keys(assets).filter((name) => /^static\/.+\.(m?js|css|woff2|wasm)$/.test(name))
+                    // Next writes the addresses of its scripts this way, so a saved file is found under the same one.
+                    .map((name) => `/_next/${name.split('/').map(encodeURIComponent).join('/')}`);
+                if (compilation.compiler === compiler) compilation.emitAsset('static/offline.json', new sources.RawSource(JSON.stringify({ build: this.build, files })));
             });
         });
     }
@@ -58,19 +62,24 @@ const nextConfig: NextConfig = {
     outputFileTracingIncludes: {
         '/api/html-to-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
     },
-    webpack: (config, { isServer, webpack }) => {
+    experimental: {
+        // Pages only change with a new version, so a page that was fetched ahead stays good for as long as a tab is likely to be open.
+        staleTimes: { static: 86_400 },
+    },
+    webpack: (config, { buildId, isServer, webpack }) => {
         // The engines carry branches for Node that a browser never takes.
         if (!isServer) {
             config.resolve.fallback = { ...config.resolve.fallback, fs: false, 'fs/promises': false, path: false, module: false, crypto: false, url: false, os: false, https: false, http: false };
             config.plugins.push(new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: { request: string }) => { resource.request = resource.request.slice(5); }));
         }
-        if (!isServer) config.plugins.push(new OfflineList());
+        if (!isServer) config.plugins.push(new OfflineList(buildId));
         return config;
     },
     async headers() {
         return [
             { source: '/:path*', headers: securityHeaders },
-            { source: '/vendor/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' }] },
+            // Engines get a new address when they change. A font in public/fonts that changes needs a new name.
+            { source: '/:folder(vendor|fonts)/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
             { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
         ];
     },

@@ -1,4 +1,4 @@
-import { assetBase, loadAsset, runsInNode } from './engineAssets';
+import { ENGINES, assetBase, loadAsset, runsInNode } from './engineAssets';
 
 /** qpdf, compiled to WebAssembly: encryption, repair and structural compression. */
 interface QpdfInstance {
@@ -15,23 +15,48 @@ interface QpdfRun {
     output: Uint8Array | null;
 }
 
+const WASM = `${ENGINES.qpdf}/qpdf.wasm`;
+
+type CreateModule = (options: Record<string, unknown>) => Promise<QpdfInstance>;
+
+let engine: Promise<{ create: CreateModule; compiled: WebAssembly.Module }> | null = null;
+
+/** The code is compiled once; every run gets a fresh copy of it. */
+const loadQpdf = () => {
+    engine ??= (async () => {
+        const [{ default: create }, bytes] = await Promise.all([import('@neslinesli93/qpdf-wasm') as unknown as Promise<{ default: CreateModule }>, loadAsset(WASM)]);
+        return { create, compiled: await WebAssembly.compile(bytes as BufferSource) };
+    })().catch((error) => {
+        // The next run tries again.
+        engine = null;
+        throw error;
+    });
+    return engine;
+};
+
+export const warmQpdf = async (): Promise<void> => { await loadQpdf(); };
+
 /**
  * Runs qpdf once. `input.pdf` and `output.pdf` are the fixed file names to use in `args`.
  * Exit code 0 is clean, 3 means it worked with warnings, 2 means it failed.
  */
 export const runQpdf = async (input: Uint8Array, args: string[]): Promise<QpdfRun> => {
     const messages: string[] = [];
-    const { default: createModule } = await import('@neslinesli93/qpdf-wasm') as unknown as
-        { default: (options: Record<string, unknown>) => Promise<QpdfInstance> };
+    const { create, compiled } = await loadQpdf();
 
     // A fresh instance each time: qpdf's main() is not made to run twice in one process.
-    const qpdf = await createModule({
-        ...(runsInNode
-            ? { wasmBinary: await loadAsset('/vendor/qpdf/qpdf.wasm') }
-            : { wasmBinary: await loadAsset('/vendor/qpdf/qpdf.wasm'), locateFile: () => assetBase('/vendor/qpdf/qpdf.wasm') }),
-        noInitialRun: true,
-        print: (line: string) => messages.push(line),
-        printErr: (line: string) => messages.push(line),
+    const qpdf = await new Promise<QpdfInstance>((resolve, reject) => {
+        create({
+            // Emscripten waits for ever when this fails, for example without enough memory.
+            instantiateWasm: (imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
+                WebAssembly.instantiate(compiled, imports).then((instance) => receive(instance, compiled)).catch(reject);
+                return {};
+            },
+            ...(runsInNode ? {} : { locateFile: () => assetBase(WASM) }),
+            noInitialRun: true,
+            print: (line: string) => messages.push(line),
+            printErr: (line: string) => messages.push(line),
+        }).then(resolve, reject);
     });
 
     qpdf.FS.writeFile('/input.pdf', input);

@@ -122,7 +122,8 @@ const Header = () => {
                 className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-sheet"
             >
                 <div className="mx-auto max-w-[92rem] px-4 py-7 sm:px-6 lg:px-10">
-                    <ToolsMenu onNavigate={() => setMenuOpen(false)} />
+                    {/* The footer links to every tool as well, so a closed menu costs nothing. */}
+                    {menuOpen && <ToolsMenu onNavigate={() => setMenuOpen(false)} />}
                     <Link
                         href="/workflows"
                         onClick={() => setMenuOpen(false)}

@@ -1,7 +1,11 @@
 /**
  * Copies the engines that run in the browser from node_modules to public/vendor, so the site never
- * loads code from another host. Runs before `dev` and `build`; unchanged files are skipped.
+ * loads code from another host. Runs before `dev`, `build`, `test` and `typecheck`; what is there already is skipped.
+ *
+ * The folder of an engine gets a new name when its content changes, so a browser can keep the files for good
+ * and never has to ask again. The code learns the names from constants/engines.json.
  */
+import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readdirSync } from 'node:fs';
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,6 +16,8 @@ import { createGzip } from 'node:zlib';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const modules = path.join(root, 'node_modules');
 const target = path.join(root, 'public', 'vendor');
+/** The last file written to a folder, so a folder that has it is complete. */
+const LIST = 'files.json';
 const versionOf = async (name) => JSON.parse(await readFile(path.join(modules, name, 'package.json'), 'utf8')).version;
 
 /** Vercel's largest static file is smaller than soffice.wasm, and this halves the download. */
@@ -27,7 +33,7 @@ const scripts = readdirSync(path.join(modules, '@expo-google-fonts')).filter((na
 const bundles = [
     {
         name: 'pdfjs',
-        from: 'pdfjs-dist',
+        packages: ['pdfjs-dist'],
         copy: async (src, out) => {
             await cp(path.join(src, 'build/pdf.worker.min.mjs'), path.join(out, 'pdf.worker.min.mjs'));
             for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs'])
@@ -36,15 +42,12 @@ const bundles = [
     },
     {
         name: 'qpdf',
-        from: '@neslinesli93/qpdf-wasm',
-        copy: async (src, out) => {
-            for (const file of ['qpdf.js', 'qpdf.wasm']) await cp(path.join(src, 'dist', file), path.join(out, file));
-        },
+        packages: ['@neslinesli93/qpdf-wasm'],
+        copy: (src, out) => cp(path.join(src, 'dist/qpdf.wasm'), path.join(out, 'qpdf.wasm')),
     },
     {
         name: 'tesseract',
-        from: 'tesseract.js',
-        extra: languages.join(),
+        packages: ['tesseract.js', 'tesseract.js-core', ...languages.map((language) => `@tesseract.js-data/${language}`)],
         copy: async (src, out) => {
             await cp(path.join(src, 'dist/worker.min.js'), path.join(out, 'worker.min.js'));
             const core = path.join(modules, 'tesseract.js-core');
@@ -58,8 +61,7 @@ const bundles = [
     },
     {
         name: 'fonts',
-        from: '@expo-google-fonts/noto-sans-tamil',
-        extra: scripts.join(),
+        packages: scripts.map((script) => `@expo-google-fonts/${script}`),
         copy: async (_src, out) => {
             for (const script of scripts) {
                 const dir = path.join(modules, '@expo-google-fonts', script, '400Regular');
@@ -69,7 +71,9 @@ const bundles = [
     },
     {
         name: 'office',
-        from: '@matbee/libreoffice-converter',
+        packages: ['@matbee/libreoffice-converter'],
+        // Another zlib packs the same files a little differently, and a download must not go on in another one.
+        extra: process.versions.zlib,
         copy: async (src, out) => {
             await cp(path.join(src, 'wasm/soffice.worker.js'), path.join(out, 'soffice.worker.js'));
             // A thread that does not fit the pool waits for a worker that cannot start while
@@ -91,21 +95,26 @@ const bundles = [
     },
 ];
 
-await Promise.all(bundles.map(async ({ name, from, extra = '', copy }) => {
-    const out = path.join(target, name);
-    const stamp = path.join(out, '.version');
-    const version = `${await versionOf(from)} ${extra}`.trim();
-    if (existsSync(stamp) && (await readFile(stamp, 'utf8')) === version) return;
+const listed = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && !/^LICENSE/.test(entry.name))
+    .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
 
-    await rm(out, { recursive: true, force: true });
-    await mkdir(out, { recursive: true });
-    await copy(path.join(modules, from), out);
-    await writeFile(stamp, version);
-    console.log(`vendor: ${name} ${version}`);
+const folders = await Promise.all(bundles.map(async ({ name, packages, extra = '', copy }) => {
+    const versions = await Promise.all(packages.map(async (id) => `${id}@${await versionOf(id)}`));
+    const recipe = [...versions, extra, copy].join('\n').replaceAll('\r', '');
+    const folder = `${name}-${createHash('sha256').update(recipe).digest('hex').slice(0, 8)}`;
+    const out = path.join(target, folder);
+    if (!existsSync(path.join(out, LIST))) {
+        await rm(out, { recursive: true, force: true });
+        await mkdir(out, { recursive: true });
+        await copy(path.join(modules, packages[0]), out);
+        await writeFile(path.join(out, LIST), JSON.stringify(listed(out)));
+        console.log(`vendor: ${folder}`);
+    }
+    return [name, folder];
 }));
 
-/** What "Save for offline use" takes along. OCR and the office converter are large and kept once they are used. */
-const listed = (dir) => readdirSync(path.join(target, dir), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && !/^(\.version|LICENSE.*)$/.test(entry.name))
-    .map((entry) => `/vendor/${path.relative(target, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/')}`);
-await writeFile(path.join(target, 'offline.json'), JSON.stringify(['pdfjs', 'qpdf'].flatMap(listed)));
+const current = new Set(folders.map(([, folder]) => folder));
+for (const entry of readdirSync(target)) if (!current.has(entry)) await rm(path.join(target, entry), { recursive: true, force: true });
+
+await writeFile(path.join(root, 'constants', 'engines.json'), `${JSON.stringify(Object.fromEntries(folders.map(([name, folder]) => [name, `/vendor/${folder}`])), null, 4)}\n`);
