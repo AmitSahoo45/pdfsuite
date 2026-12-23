@@ -1,5 +1,3 @@
-import type { FileMeta } from '@/hook/fileMeta';
-
 export type ImagePageSize = 'a4' | 'letter' | 'legal' | 'fit';
 export type ImagePageOrientation = 'auto' | 'portrait' | 'landscape';
 export type ImagePageMargin = 'none' | 'small' | 'big';
@@ -28,12 +26,11 @@ export const DEFAULT_IMAGE_TO_PDF_OPTIONS: Readonly<ImageToPdfOptions> = {
     mergeIntoSinglePdf: true,
 };
 
-export interface ImageFileMeta extends FileMeta {
-    /** Upright (orientation-applied) pixel width of the first page; the same size the PDF layout uses. */
-    width: number;
-    /** Upright (orientation-applied) pixel height of the first page. */
-    height: number;
-    mimeType: string;
+export interface ImageInput {
+    name: string;
+    file: File;
+    /** Turn added by the user, in degrees. */
+    rotation: number;
 }
 
 /** One PDF page worth of image data, ready for pdf-lib's embedJpg / embedPng. */
@@ -47,8 +44,6 @@ export interface PreparedPdfPage {
     layoutHeight?: number;
 }
 
-export const IMAGE_TO_PDF_MAX_FILES = 30;
-export const IMAGE_TO_PDF_MAX_FILE_SIZE_MB = 15;
 /** Largest canvas area iOS Safari allows; rasterized images are scaled to fit this budget. */
 export const IMAGE_TO_PDF_MAX_PIXELS = 16_777_216;
 /** Longest edge of the small card thumbnails. */
@@ -80,6 +75,7 @@ export const ACCEPTED_IMAGE_TYPES: Record<string, string[]> = {
     'image/gif': ['.gif'],
     'image/bmp': ['.bmp'],
     'image/avif': ['.avif'],
+    // Opened by the browser itself, which today means Safari.
+    'image/heic': ['.heic'],
+    'image/heif': ['.heif'],
 };
-
-export const ACCEPTED_IMAGE_FORMATS_LABEL = 'JPG, PNG, TIFF, WebP, GIF, BMP, AVIF';

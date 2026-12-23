@@ -1,0 +1,48 @@
+# PDFSuite
+
+One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`. Work there. The commands, settings and deployment are in `frontend/README.md`.
+
+## Rules that are easy to break
+
+- **Files stay on the device.** No operation may send a file, its text or its name anywhere. The exceptions are listed on `/privacy`; `runsOn` in the tool definition, that page and the FAQs must stay true.
+- No AGPL or GPL dependencies. New engines go on `/licenses`.
+- No code from other hosts: engines are copied to `public/vendor` by `scripts/vendor.mjs` (generated, not in git). The production CSP in `next.config.ts` allows only this origin.
+- LibreOffice needs `SharedArrayBuffer`, so the COOP and COEP headers must stay.
+- Load user PDFs with `loadUnprotectedPdf` (`lib/pdfEncryption.ts`), never with `ignoreEncryption: true`.
+- Import fontkit only from `lib/fontkit.ts`; it loads a polyfill first that Hindi text needs.
+- `pdfjs-dist` is pinned. After changing it, run all of `e2e/tools.mjs`.
+- Never import `pdf-lib`, pdf.js or an operation statically from a page component. Use `await import(...)`, or the first load grows by hundreds of kB.
+- Never commit `.env*`.
+
+## Where things are
+
+| Path | Role |
+|---|---|
+| `constants/tools/*` | One definition per tool: name, address, texts, limits, FAQs. Pages, menu, search, sitemap and workflows read these. |
+| `service/operations/*` | One pure function per tool: files and options in, files out. Runs in the browser worker and in Node tests. |
+| `service/operations/options.ts` | Options and defaults of every operation, free of engine imports |
+| `worker/operation.worker.ts`, `lib/runOperation.ts` | Runs an operation in its own worker; cancelling ends the worker |
+| `components/tool/ToolWorkspace.tsx` | Shared screen: add files, options, run, result |
+| `components/tool/tools/*` | What differs per tool. Simple ones are all in `simple.tsx`. |
+| `lib/workflow.ts`, `components/workflow/*` | Chains of tools. Passwords and pictures are never saved. |
+| `app/api/html-to-pdf` | Headless Chrome behind `lib/server/guardedProxy.ts`, which blocks private addresses |
+| `app/api/ai/*` | Cloud AI, off without the settings in the README |
+| `public/sw.js`, `lib/offline.ts` | Offline copy. Only active in production builds. |
+| `app/globals.css` | Colours and type. `data-stock` picks the paper colour of a tool group. |
+
+## Add a tool
+
+1. Add the id to `types/tool.ts`, a file in `constants/tools/`, and its place in `TOOL_GROUPS`.
+2. Write the operation, its options, and a test in `tests/operations/`.
+3. Add its screen, and a drawing in `components/glyphs/ToolGlyph.tsx`.
+4. Add a case to `e2e/tools.mjs`, then run `node scripts/brand.mjs` for the share card.
+
+## Known traps
+
+- On Windows, start vitest from a path with a capital drive letter (`D:\`), or it finds no tests.
+- npm 10.9 can crash while resolving this tree ("edgesOut"). Update the lockfile with `npx npm@11 install --package-lock-only`, then `npm ci`.
+- Dev and build share `.next`. Do not build while the dev server runs.
+
+## Style
+
+4 spaces in TS and TSX. Folders are `hook/` and `service/` (singular). Interface text: sentence case, plain words, no exclamation marks, and errors say what to do next.

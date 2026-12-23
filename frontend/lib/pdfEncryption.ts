@@ -5,6 +5,7 @@ import {
     PDFName,
     PDFNull,
     PDFObjectParser,
+    PDFRef,
     PDFStream,
 } from 'pdf-lib';
 
@@ -127,6 +128,23 @@ const readTrailerDictAt = (bytes: Uint8Array, offset: number): PDFDict | null =>
  * /Encrypt, looks unprotected.
  */
 export const readTrailerEncryption = (bytes: Uint8Array): boolean | null => {
+    const trailer = readNewestTrailer(bytes);
+    if (!trailer)
+        return null;
+    const encrypt = trailer.get(PDFName.of('Encrypt'));
+    return encrypt !== undefined && encrypt !== PDFNull;
+};
+
+/** The object number and generation of the newest trailer's /Encrypt dictionary, when it is an indirect object. */
+export const readTrailerEncryptRef = (bytes: Uint8Array): { objectNumber: number; generationNumber: number } | null => {
+    const encrypt = readNewestTrailer(bytes)?.get(PDFName.of('Encrypt'));
+    return encrypt instanceof PDFRef
+        ? { objectNumber: encrypt.objectNumber, generationNumber: encrypt.generationNumber }
+        : null;
+};
+
+/** The trailer dictionary the last `startxref` points to, or null when it cannot be read. */
+const readNewestTrailer = (bytes: Uint8Array): PDFDict | null => {
     const startxref = lastIndexOfKeyword(bytes, 'startxref');
     if (startxref < 0)
         return null;
@@ -139,10 +157,8 @@ export const readTrailerEncryption = (bytes: Uint8Array): boolean | null => {
     const offsets = header > 0 ? [header + target.value, target.value] : [target.value];
     for (const offset of offsets) {
         const trailer = readTrailerDictAt(bytes, offset);
-        if (trailer) {
-            const encrypt = trailer.get(PDFName.of('Encrypt'));
-            return encrypt !== undefined && encrypt !== PDFNull;
-        }
+        if (trailer)
+            return trailer;
     }
     return null;
 };

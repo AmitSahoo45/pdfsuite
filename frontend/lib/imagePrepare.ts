@@ -41,7 +41,9 @@ export interface PreparedImageFile {
     fallback?: () => Promise<PreparedPdfPage>;
 }
 
-const readErrorMessage = (fileName: string) => `Couldn't read ${fileName}. Is it a valid image?`;
+const readErrorMessage = (fileName: string) => (/\.hei[cf]$/i.test(fileName)
+    ? `This browser cannot open HEIC photos such as ${fileName}. Use Safari, or save the photo as JPG first.`
+    : `Couldn't read ${fileName}. Is it a valid image?`);
 
 const MIME_BY_FORMAT = {
     jpeg: 'image/jpeg',
@@ -69,8 +71,19 @@ const loadHtmlImage = (src: string, fileName: string): Promise<HTMLImageElement>
 /** Decodes with <img>, which applies EXIF orientation, and always releases the object URL. */
 const withDecodedImage = async <T>(
     file: File,
-    consume: (image: HTMLImageElement, width: number, height: number) => Promise<T>
+    consume: (image: HTMLImageElement | ImageBitmap, width: number, height: number) => Promise<T>
 ): Promise<T> => {
+    if (typeof document === 'undefined') {
+        // Workers have no <img>; bitmaps apply the EXIF orientation the same way.
+        const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+            .catch(() => { throw new Error(readErrorMessage(file.name)); });
+        try {
+            return await consume(bitmap, bitmap.width, bitmap.height);
+        } finally {
+            bitmap.close();
+        }
+    }
+
     const objectUrl = URL.createObjectURL(file);
     let image: HTMLImageElement | null = null;
     try {
@@ -87,11 +100,13 @@ const withDecodedImage = async <T>(
     }
 };
 
+type PageCanvas = HTMLCanvasElement | OffscreenCanvas;
+
 const createCanvas = (width: number, height: number, fileName: string) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d');
+    const canvas: PageCanvas = typeof document === 'undefined'
+        ? new OffscreenCanvas(width, height)
+        : Object.assign(document.createElement('canvas'), { width, height });
+    const context = canvas.getContext('2d') as CanvasRenderingContext2D | null;
     if (!context) {
         releaseCanvas(canvas);
         throw new Error(`Unable to process ${fileName}. The image may be too large for this browser.`);
@@ -100,18 +115,18 @@ const createCanvas = (width: number, height: number, fileName: string) => {
 };
 
 /** Shrinks the backing store at once; iOS Safari counts live canvas memory against a small cap. */
-const releaseCanvas = (canvas: HTMLCanvasElement) => {
+const releaseCanvas = (canvas: PageCanvas) => {
     canvas.width = 0;
     canvas.height = 0;
 };
 
 const canvasToBlob = (
-    canvas: HTMLCanvasElement,
+    canvas: PageCanvas,
     mime: 'image/jpeg' | 'image/png',
     quality: number | undefined,
     fileName: string
 ): Promise<Blob> =>
-    new Promise((resolve, reject) => {
+    'convertToBlob' in canvas ? canvas.convertToBlob({ type: mime, quality }) : new Promise((resolve, reject) => {
         canvas.toBlob((blob) => {
             if (blob)
                 resolve(blob);
@@ -122,7 +137,7 @@ const canvasToBlob = (
 
 /** JPEG q0.92 for opaque pixels, PNG only when real transparency exists. */
 const encodeCanvasForPdf = async (
-    canvas: HTMLCanvasElement,
+    canvas: PageCanvas,
     transparent: boolean,
     fileName: string
 ): Promise<Pick<PreparedPdfPage, 'format' | 'bytes'>> => {
@@ -281,7 +296,7 @@ export const prepareImageFileForPdf = async (file: File): Promise<PreparedImageF
     return { pages: singlePage(() => rasterizeWithBrowser(file)) };
 };
 
-const thumbnailFromCanvas = async (canvas: HTMLCanvasElement, transparent: boolean, fileName: string) => {
+const thumbnailFromCanvas = async (canvas: PageCanvas, transparent: boolean, fileName: string) => {
     const blob = transparent
         ? await canvasToBlob(canvas, 'image/png', undefined, fileName)
         : await canvasToBlob(canvas, 'image/jpeg', 0.85, fileName);

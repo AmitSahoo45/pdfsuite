@@ -7,6 +7,9 @@ export const ZIP_MEMORY_WARNING_THRESHOLD_BYTES = 80 * 1024 * 1024;
 
 const textEncoder = new TextEncoder();
 
+/** General purpose bit 11: names are UTF-8. Without it Windows shows Hindi or accented names as garbage. */
+const UTF8_NAMES = 0x0800;
+
 const writeUint16LE = (target: Uint8Array, offset: number, value: number) => {
     target[offset] = value & 0xff;
     target[offset + 1] = (value >>> 8) & 0xff;
@@ -87,7 +90,7 @@ export const createZipBlob = (entries: ZipEntry[]): Blob => {
         const localHeader = zipBytes.subarray(writeOffset, writeOffset + entry.localHeaderLength);
         writeUint32LE(localHeader, 0, 0x04034b50);
         writeUint16LE(localHeader, 4, 20);
-        writeUint16LE(localHeader, 6, 0);
+        writeUint16LE(localHeader, 6, UTF8_NAMES);
         writeUint16LE(localHeader, 8, 0);
         writeUint16LE(localHeader, 10, 0);
         writeUint16LE(localHeader, 12, 0);
@@ -109,7 +112,7 @@ export const createZipBlob = (entries: ZipEntry[]): Blob => {
         writeUint32LE(centralHeader, 0, 0x02014b50);
         writeUint16LE(centralHeader, 4, 20);
         writeUint16LE(centralHeader, 6, 20);
-        writeUint16LE(centralHeader, 8, 0);
+        writeUint16LE(centralHeader, 8, UTF8_NAMES);
         writeUint16LE(centralHeader, 10, 0);
         writeUint16LE(centralHeader, 12, 0);
         writeUint16LE(centralHeader, 14, 0);

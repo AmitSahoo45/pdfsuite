@@ -19,7 +19,7 @@ import {
     DEFAULT_IMAGE_TO_PDF_OPTIONS,
     PAGE_SIZE_PT,
     PX_TO_PT,
-    type ImageFileMeta,
+    type ImageInput,
     type ImageToPdfOptions,
     type PreparedPdfPage,
 } from '@/types/imageToPdf';
@@ -79,18 +79,7 @@ const source = (name: string, pages: PreparedPdfPage[], rotation = 0): ImageToPd
     }),
 });
 
-const imageMeta = (name: string, bytes: Uint8Array, type: string, rotation = 0): ImageFileMeta => ({
-    id: name,
-    file: new File([bytes as Uint8Array<ArrayBuffer>], name, { type }),
-    name,
-    size: bytes.length,
-    pages: 1,
-    rotation,
-    previewImageUrl: 'blob:test',
-    width: 1,
-    height: 1,
-    mimeType: type,
-});
+const imageMeta = (name: string, bytes: Uint8Array, type: string, rotation = 0): ImageInput => ({ file: new File([bytes as Uint8Array<ArrayBuffer>], name, { type }), name, rotation });
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 const pageSizes = (doc: PDFDocument) => doc.getPages().map((page) => [round2(page.getWidth()), round2(page.getHeight())]);
@@ -174,7 +163,7 @@ describe('imageToPdfService', () => {
             ],
             options: FIT,
         });
-        expect(result.outputs.map((output) => output.filename)).toEqual(['images_to_pdf.pdf']);
+        expect(result.outputs.map((output) => output.filename)).toEqual(['images.pdf']);
         const doc = await PDFDocument.load(result.outputs[0].bytes);
         expect(pageSizes(doc)).toEqual([[15, 30], [15, 30]]);
         const streams = imageStreams(doc);

@@ -1,79 +1,83 @@
 import type { Metadata, Viewport } from 'next';
-import { Montserrat } from 'next/font/google';
-import './globals.css';
+import { Anek_Latin, Atkinson_Hyperlegible_Next } from 'next/font/google';
 import { Toaster } from 'react-hot-toast';
-import Header from '@/components/layout/Header';
-import Footer from '@/components/layout/Footer';
 
-const montserrat = Montserrat({
-    variable: '--font-montserrat',
+import AppHelper from '@/components/site/AppHelper';
+import CommandPalette from '@/components/site/CommandPalette';
+import Footer from '@/components/site/Footer';
+import Header from '@/components/site/Header';
+import { THEME_SCRIPT } from '@/components/site/themeScript';
+import { SITE_CARD, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site';
+
+import './globals.css';
+
+const heading = Anek_Latin({
+    variable: '--font-heading',
     subsets: ['latin'],
+    axes: ['wdth'],
+    display: 'swap',
+});
+
+const text = Atkinson_Hyperlegible_Next({
+    variable: '--font-text',
+    subsets: ['latin', 'latin-ext'],
+    // Next has no measurements of this font to adjust a system font with.
+    adjustFontFallback: false,
+    fallback: ['Verdana', 'system-ui', 'sans-serif'],
     display: 'swap',
 });
 
 export const viewport: Viewport = {
     width: 'device-width',
     initialScale: 1,
-    themeColor: '#ffffff',
+    themeColor: [
+        { media: '(prefers-color-scheme: light)', color: '#edf0fa' },
+        { media: '(prefers-color-scheme: dark)', color: '#060c3b' },
+    ],
 };
 
 export const metadata: Metadata = {
-    metadataBase: new URL('https://pdfsuite.app'), // Update with your actual domain
-    title: {
-        default: 'PDFSuite - Free Online PDF Tools',
-        template: '%s | PDFSuite',
-    },
-    description:
-        'Merge, split, compress, convert, rotate, unlock and watermark PDFs online for free. No installation, no signup. Fast, secure, browser-based PDF editing.',
-    keywords: [
-        'PDF tools', 'merge PDF', 'split PDF', 'compress PDF', 'convert PDF',
-        'free PDF editor', 'online PDF tools', 'PDF to Word', 'PDF to JPG',
-    ],
+    metadataBase: new URL(SITE_URL),
+    title: { default: SITE_TITLE, template: `%s | ${SITE_NAME}` },
+    description: SITE_DESCRIPTION,
+    applicationName: SITE_NAME,
+    appleWebApp: { capable: true, title: SITE_NAME },
     openGraph: {
         type: 'website',
         locale: 'en_US',
-        siteName: 'PDFSuite',
-        title: 'PDFSuite - Free Online PDF Tools',
-        description:
-            'Merge, split, compress, convert, rotate, unlock and watermark PDFs online for free. No installation, no signup.',
+        siteName: SITE_NAME,
+        title: SITE_TITLE,
+        description: SITE_DESCRIPTION,
+        images: [SITE_CARD],
     },
-    twitter: {
-        card: 'summary_large_image',
-        title: 'PDFSuite - Free Online PDF Tools',
-        description:
-            'Merge, split, compress, convert, and edit PDFs online for free.',
-    },
+    twitter: { card: 'summary_large_image', title: SITE_TITLE, description: SITE_DESCRIPTION, images: [SITE_CARD] },
     robots: {
         index: true,
         follow: true,
-        googleBot: {
-            index: true,
-            follow: true,
-            'max-video-preview': -1,
-            'max-image-preview': 'large',
-            'max-snippet': -1,
-        },
+        googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1 },
     },
 };
 
-export default function RootLayout({
-    children,
-}: Readonly<{
-    children: React.ReactNode;
-}>) {
-    return (
-        <html lang="en">
-            <body
-                suppressHydrationWarning
-                className={`${montserrat.variable} font-sans antialiased text-stone-900 bg-white overflow-x-hidden`}
-            >
-                <div className="flex min-h-screen flex-col">
-                    <Header />
-                    <div className="flex-1">{children}</div>
-                    <Footer />
-                </div>
-                <Toaster position="bottom-left" />
-            </body>
-        </html>
-    );
-}
+const RootLayout = ({ children }: Readonly<{ children: React.ReactNode }>) => (
+    <html lang="en" className={`${heading.variable} ${text.variable}`} suppressHydrationWarning>
+        <head>
+            <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        </head>
+        <body className="flex min-h-dvh flex-col font-sans antialiased">
+            <Header />
+            <main id="main" className="flex-1">{children}</main>
+            <Footer />
+            <CommandPalette />
+            <AppHelper />
+            <Toaster
+                position="bottom-center"
+                toastOptions={{
+                    style: { background: 'var(--ink)', color: 'var(--desk)', borderRadius: 6, boxShadow: 'none', maxWidth: 480 },
+                    iconTheme: { primary: 'var(--desk)', secondary: 'var(--ink)' },
+                }}
+            />
+        </body>
+    </html>
+);
+
+export default RootLayout;
