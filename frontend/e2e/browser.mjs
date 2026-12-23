@@ -19,9 +19,9 @@ export const launch = async () => {
 /** Vercel adds its toolbar to previews, and the app's own security policy blocks it. */
 const isToolbar = (text) => text.includes('https://vercel.live/');
 
-/** Opens a page and collects everything that went wrong on it. */
+/** Opens a page and collects everything that went wrong on it. A window of its own, because a background tab is hidden and draws nothing. */
 export const open = async (browser, path, { width = 1360, height = 900, dark = false, start } = {}) => {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ type: 'window' });
     await page.setViewport({ width, height });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
     if (start) await page.evaluateOnNewDocument(start);

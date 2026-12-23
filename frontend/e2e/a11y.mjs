@@ -23,9 +23,11 @@ const check = async (page) => {
 };
 
 const browser = await launch();
+const queue = paths.filter((path) => only.length === 0 || only.includes(path));
+const total = queue.length;
 let failed = 0;
-for (const path of paths) {
-    if (only.length > 0 && !only.includes(path)) continue;
+
+const checkPath = async (path) => {
     for (const [look, options] of [['wide, light', {}], ['narrow, dark', { width: 360, height: 780, dark: true }]]) {
         const page = await open(browser, path, options);
         const states = [['empty', await check(page)]];
@@ -41,7 +43,13 @@ for (const path of paths) {
         }
         await page.close();
     }
-}
+};
+
+// Three pages at once.
+await Promise.all([1, 2, 3].map(async () => {
+    while (queue.length > 0) await checkPath(queue.shift());
+}));
 await browser.close();
-console.log(failed ? `${failed} states with problems` : `${paths.length} pages passed`);
-process.exit(failed ? 1 : 0);
+if (total === 0) console.log('No such page');
+else console.log(failed ? `${failed} states with problems` : `${total} pages passed`);
+process.exit(failed || total === 0 ? 1 : 0);
