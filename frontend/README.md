@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-The first start copies the PDF, OCR and LibreOffice engines from `node_modules` to `public/vendor` (about 140 MB), so the site loads no code from other hosts.
+The first start copies the PDF, OCR and LibreOffice engines from `node_modules` to `public/vendor` (about 140 MB), so the site loads no code from other hosts. Each folder name carries a hash of its content, so browsers can keep the engines for a year.
 
 ## What needs a server
 
@@ -54,11 +54,11 @@ node e2e/offline.mjs          # offline copy; starts and stops its own server
 node e2e/a11y.mjs             # accessibility of every page
 node e2e/web.mjs              # saves real web pages; needs the internet
 node e2e/cloud.mjs            # Claude in the cloud, with a stand-in; build with ANTHROPIC_API_KEY=test first
-node e2e/weak-network.mjs     # the converter download on a connection that freezes or breaks
+node e2e/weak-network.mjs     # downloads on a connection that freezes or breaks; add `office` or `code` for one half
 ```
 
 ## Deploy
 
 On Vercel, set the root directory to `frontend` and the Node.js version to 22 or later. No other setup is needed.
 
-After changing the logo, a tool's name or its drawing, run `node scripts/brand.mjs` against a running site to redraw the icons and share cards.
+After changing the logo, a tool's name or its drawing, run `node scripts/brand.mjs` against a running site to redraw the icons and share cards. The heading font holds only the widths and weights in use; the comment in `app/layout.tsx` says how to cut it again.

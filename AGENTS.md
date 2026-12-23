@@ -6,7 +6,8 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 
 - **Files stay on the device.** No operation may send a file, its text or its name anywhere. The exceptions are listed on `/privacy`; `runsOn` in the tool definition, that page and the FAQs must stay true.
 - No AGPL or GPL dependencies. New engines go on `/licenses`.
-- No code from other hosts: engines are copied to `public/vendor` by `scripts/vendor.mjs` (generated, not in git). The production CSP in `next.config.ts` allows only this origin.
+- No code from other hosts: `scripts/vendor.mjs` copies the engines to `public/vendor/<name>-<hash>` and writes their addresses to `constants/engines.json` (both generated, not in git). Take addresses from that file. The production CSP in `next.config.ts` allows only this origin.
+- `/vendor/` and `/fonts/` are cached for a year. A changed file in `public/fonts` needs a new name.
 - LibreOffice needs `SharedArrayBuffer`, so the COOP and COEP headers must stay.
 - Load user PDFs with `loadUnprotectedPdf` (`lib/pdfEncryption.ts`), never with `ignoreEncryption: true`.
 - Import fontkit only from `lib/fontkit.ts`; it loads a polyfill first that Hindi text needs.
@@ -27,7 +28,8 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 | `lib/workflow.ts`, `components/workflow/*` | Chains of tools. Passwords and pictures are never saved. |
 | `app/api/html-to-pdf` | Headless Chrome behind `lib/server/guardedProxy.ts`, which blocks private addresses |
 | `app/api/ai/*` | Claude in the cloud, off without a key. `lib/server/ai.ts` asks it. |
-| `public/sw.js`, `lib/offline.ts` | Offline copy. Only active in production builds. |
+| `lib/warmUp.ts` | Loads what a tool needs while its page is idle, so the first file does not wait. Does nothing when the visitor saves data. |
+| `public/sw.js`, `lib/offline.ts` | Offline copy, and the cache for code and engines. Only active in production builds. |
 | `app/globals.css` | Colours and type. `data-stock` picks the paper colour of a tool group. |
 
 ## Add a tool
