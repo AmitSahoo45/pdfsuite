@@ -16,7 +16,7 @@ import type { FileActions, ToolFile } from '@/types/workspace';
 
 const OFFLINE: Partial<ToolFile> = { status: 'broken', problem: 'The part that reads this file could not be downloaded. Check your connection, then add the file again.' };
 
-/** Reading happens in one worker and drawing on the page, so a few files at once finish sooner. */
+/** Reading happens in one worker and drawing on the page, so a few files at once finish sooner. 2 and 4 were no faster on a desktop. */
 const AT_ONCE = 3;
 
 const inspect = async (file: File): Promise<Partial<ToolFile>> => {

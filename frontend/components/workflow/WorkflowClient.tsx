@@ -21,6 +21,8 @@ import { count } from '@/lib/format';
 import { takeHandoff } from '@/lib/handoff';
 import { runOperation } from '@/lib/runOperation';
 import { uuid } from '@/lib/utils';
+import { warmTool } from '@/lib/warmUp';
+import { whenIdle } from '@/lib/whenIdle';
 import { forSaving, loadWorkflows, orderProblem, runWorkflow, storeWorkflows, toolsAfter, type SavedWorkflow, type WorkflowTool } from '@/lib/workflow';
 import type { ToolDefinition } from '@/types/tool';
 
@@ -76,7 +78,10 @@ const WorkflowClient = () => {
         files.filter((file) => !isAccepted(file.blob, tool.accept)).forEach((file) => actions.remove(file.id));
     }, [actions, files, tool.accept]);
 
-    useWorkspaceFlag(state.phase === 'running' || state.phase === 'done');
+    const busy = state.phase === 'running' || state.phase === 'done';
+    useWorkspaceFlag(busy);
+    const canWarm = !busy && steps.length > 0;
+    useEffect(() => (canWarm ? whenIdle(() => warmTool(first)) : undefined), [canWarm, first]);
 
     const problemOf = (step: Step, index: number) => {
         const ui = SIMPLE_UIS[step.id];
