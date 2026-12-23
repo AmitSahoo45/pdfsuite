@@ -31,7 +31,10 @@ const savePage = (url: string, options: WebPageOptions) => async ({ signal, onPr
         const problem = await answer.json().catch(() => null) as { error?: string } | null;
         throw new Error(problem?.error ?? 'This page could not be saved. Try again in a minute.');
     }
-    const bytes = new Uint8Array(await answer.arrayBuffer());
+    const bytes = new Uint8Array(await answer.arrayBuffer().catch((error) => {
+        if (signal?.aborted) throw error;
+        throw new Error('The connection broke while the PDF was on its way. Try again.');
+    }));
     const title = decodeURIComponent(answer.headers.get('X-Page-Title') ?? '') || 'web page';
     return { outputs: [{ filename: `${title.replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim()}.pdf`, mimeType: 'application/pdf', bytes }] };
 };

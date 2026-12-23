@@ -20,6 +20,36 @@ const pass = (event, name, key, response) => {
     return response;
 };
 
+const QUIET = 12_000;
+
+/** Fetches a file in full. A connection that breaks or goes quiet is tried again, however slow the others are. */
+const reach = async (url, init = {}, tries = 3) => {
+    for (let count = 1; ; count += 1) {
+        const abort = new AbortController();
+        let timer = setTimeout(() => abort.abort(), QUIET);
+        try {
+            const response = await fetch(url, { ...init, signal: abort.signal });
+            // The office converter goes on in pieces, and its worker continues a download that stops.
+            if (response.status !== 200 || url.endsWith('.gz')) return response;
+            const reader = response.body.getReader();
+            const chunks = [];
+            for (;;) {
+                clearTimeout(timer);
+                timer = setTimeout(() => abort.abort(), QUIET);
+                const { done, value } = await reader.read();
+                if (done) break;
+                chunks.push(value);
+            }
+            return new Response(new Blob(chunks), { status: 200, headers: response.headers });
+        } catch (error) {
+            if (count >= tries) throw error;
+        } finally {
+            clearTimeout(timer);
+        }
+        await new Promise((done) => setTimeout(done, count * 400));
+    }
+};
+
 /** Pages: the newest version when there is a network, the last one seen when there is not. */
 const page = async (event, url) => {
     try {
@@ -36,7 +66,7 @@ const build = async (event) => {
     const cache = await caches.open(BUILD);
     const old = await cache.match(request.url);
     if (old) return old;
-    const fresh = pass(event, BUILD, request.url, await fetch(request));
+    const fresh = pass(event, BUILD, request.url, await reach(request.url));
     // Files of versions long gone add up; the oldest come first.
     const all = await cache.keys();
     if (all.length > 900) await Promise.all(all.slice(0, 300).map((key) => cache.delete(key)));
@@ -49,7 +79,7 @@ const engine = async (request, save) => {
     const old = await cache.match(request.url);
     try {
         const tag = old?.headers.get('etag');
-        const fresh = await fetch(request.url, tag ? { headers: { 'If-None-Match': tag }, cache: 'no-store' } : {});
+        const fresh = await reach(request.url, tag ? { headers: { 'If-None-Match': tag }, cache: 'no-store' } : {}, old ? 1 : 3);
         if (fresh.status === 304) return old;
         return await save(ENGINES, request.url, fresh);
     } catch (error) {
@@ -86,7 +116,7 @@ const saveAll = async ({ pages, engines }, tell) => {
     for (const request of await builds.keys()) if (!wanted.has(request.url)) await builds.delete(request);
     const jobs = [
         ...pages.map((path) => async () => keep(PAGES, path, await fetch(path, { cache: 'reload' }))),
-        ...files.map((href) => async () => { if (!await builds.match(href)) await keep(BUILD, href, await fetch(href)); }),
+        ...files.map((href) => async () => { if (!await builds.match(href)) await keep(BUILD, href, await reach(href)); }),
         ...engines.map((path) => () => engine(new Request(new URL(path, location.origin)), keep)),
     ];
     const total = jobs.length;

@@ -1,4 +1,4 @@
-// Converts a Word file while the connection freezes or breaks: node e2e/weak-network.mjs (the app must be running at TARGET, default localhost:3111)
+// Uses tools while the connection freezes or breaks: node e2e/weak-network.mjs (the app must be running at TARGET, default localhost:3111)
 import http from 'node:http';
 
 const TARGET = new URL(process.env.TARGET ?? 'http://localhost:3111');
@@ -9,11 +9,17 @@ const f = await makeFixtures();
 
 let mode = 'freeze';
 const ranges = [];
+const seen = new Map();
 /** Passes everything on, but stops each engine file after 10 MB the first time, or cuts it off every time. */
 const proxy = http.createServer((request, answer) => {
-    const engine = /soffice\.\w+\.gz$/.test(request.url);
+    const engine = mode !== 'none' && mode !== 'drop' && /soffice\.\w+\.gz$/.test(request.url);
     if (engine && request.headers.range) ranges.push(request.headers.range);
     if (engine && mode === 'cut') { request.socket.destroy(); return; }
+    if (mode === 'drop' && /^\/(_next\/static|vendor|workers)\//.test(request.url)) {
+        const count = (seen.get(request.url) ?? 0) + 1;
+        seen.set(request.url, count);
+        if (count === 1) { request.socket.destroy(); return; }
+    }
     const onward = http.request({ hostname: TARGET.hostname, port: TARGET.port, path: request.url, method: request.method, headers: request.headers }, (reply) => {
         answer.writeHead(reply.statusCode, reply.headers);
         let sent = 0;
@@ -53,6 +59,21 @@ mode = 'cut';
 await check('a broken connection is not blamed on the file', async () => {
     const { ok, title } = await convert();
     if (ok || !title.includes('Check your connection')) throw new Error(title);
+});
+await check('code that did not arrive is fetched again', async () => {
+    mode = 'none';
+    const browser = await launch();
+    try {
+        const page = await open(browser, 'merge-pdf');
+        await page.waitForFunction(() => navigator.serviceWorker.controller, { timeout: 20_000 });
+        mode = 'drop';
+        await addFiles(page, [f.report, f.report2]);
+        await page.waitForFunction(() => { const go = document.querySelector('[aria-describedby=run-hint]'); return go && !go.disabled; }, { timeout: 40_000 });
+        await page.$eval('[aria-describedby=run-hint]', (go) => go.click());
+        const { ok, title } = await result(page, 40_000);
+        if (!ok) throw new Error(title);
+        if (seen.size === 0) throw new Error('nothing was dropped');
+    } finally { await browser.close(); }
 });
 proxy.close();
 proxy.closeAllConnections();
