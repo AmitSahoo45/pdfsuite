@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import { Anek_Latin, Atkinson_Hyperlegible_Next } from 'next/font/google';
+import { Atkinson_Hyperlegible_Next } from 'next/font/google';
+import localFont from 'next/font/local';
 import { Toaster } from 'react-hot-toast';
 
 import AppHelper from '@/components/site/AppHelper';
@@ -11,16 +12,21 @@ import { SITE_CARD, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/
 
 import './globals.css';
 
-const heading = Anek_Latin({
+// Anek Latin with only the widths and weights that headings use, which makes it 40 KB instead of 104 KB.
+// To use others, take the font from Google Fonts and cut it again (pip install fonttools brotli):
+// fonttools varLib.instancer AnekLatin.ttf wdth=112:118 wght=700:800 -o cut.ttf
+// pyftsubset cut.ttf --unicodes=U+0020-024F,U+2010-2044,U+20AC,U+2122,U+2190-2193,U+2212 --flavor=woff2
+const heading = localFont({
+    src: './fonts/AnekLatin-Headings.woff2',
     variable: '--font-heading',
-    subsets: ['latin'],
-    axes: ['wdth'],
+    weight: '700 800',
     display: 'swap',
 });
 
 const text = Atkinson_Hyperlegible_Next({
     variable: '--font-text',
-    subsets: ['latin', 'latin-ext'],
+    // Letters of other languages are fetched when a page has some.
+    subsets: ['latin'],
     // Next has no measurements of this font to adjust a system font with.
     adjustFontFallback: false,
     fallback: ['Verdana', 'system-ui', 'sans-serif'],
