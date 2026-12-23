@@ -3,7 +3,7 @@ import { runsInNode } from './engineAssets';
 type Reply =
     | { id: number; type: 'progress'; stage: 'download' | 'start' | 'convert'; loaded?: number; total?: number }
     | { id: number; type: 'done'; data: ArrayBuffer }
-    | { id: number; type: 'error'; message: string };
+    | { id: number; type: 'error'; cause: 'download' | 'start' | 'file'; message: string };
 
 interface OfficeRequest {
     data: Uint8Array;
@@ -15,6 +15,13 @@ interface OfficeRequest {
     signal?: AbortSignal;
     onProgress?: (label: string, fraction: number | null) => void;
 }
+
+const explain = ({ cause, message }: Extract<Reply, { type: 'error' }>, name: string): string => {
+    if (cause === 'download') return 'The converter could not be downloaded. Check your connection and try again.';
+    if (cause === 'start') return 'The converter could not start. Close other tabs to free memory and try again.';
+    if (/password/i.test(message)) return `${name} has a password. Remove it in the program that made the file, then try again.`;
+    return `${name} could not be opened. It may be damaged or have a password.`;
+};
 
 let worker: Worker | null = null;
 let loadedScripts = new Set<string>();
@@ -56,9 +63,7 @@ export const convertOffice = ({ data, name, format, filter, scripts, signal, onP
             if (reply.type === 'done') finish(() => resolve(new Uint8Array(reply.data)));
             else if (reply.type === 'error') {
                 stopOffice();
-                finish(() => reject(new Error(/password/i.test(reply.message)
-                    ? `${name} has a password. Remove it in the program that made the file, then try again.`
-                    : `${name} could not be opened. It may be damaged or have a password.`)));
+                finish(() => reject(new Error(explain(reply, name))));
             } else if (reply.stage === 'download') {
                 const megabytes = (bytes = 0) => Math.round(bytes / 1_048_576);
                 onProgress?.(`Getting the converter, once: ${megabytes(reply.loaded)} of ${megabytes(reply.total)} MB`, (reply.loaded ?? 0) / (reply.total || 1));

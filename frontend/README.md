@@ -48,6 +48,8 @@ node e2e/tools.mjs            # every tool, in Chrome, with real files
 node e2e/site.mjs             # home page and workflows
 node e2e/offline.mjs          # offline copy; starts and stops its own server
 node e2e/a11y.mjs             # accessibility of every page
+node e2e/web.mjs              # saves real web pages; needs the internet
+node e2e/weak-network.mjs     # the converter download on a connection that freezes or breaks
 ```
 
 ## Deploy

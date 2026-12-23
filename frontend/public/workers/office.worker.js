@@ -4,7 +4,7 @@
  *
  * in:  { id, data: ArrayBuffer, name: 'doc.docx', format: 'pdf', filter?: string, fonts?: string[] }
  *      `fonts` are scripts in /vendor/fonts. LibreOffice reads its fonts once, so only the first request can add them.
- * out: { id, type: 'progress', stage, loaded?, total? } | { id, type: 'done', data } | { id, type: 'error', message }
+ * out: { id, type: 'progress', stage, loaded?, total? } | { id, type: 'done', data } | { id, type: 'error', cause: 'download' | 'start' | 'file', message }
  */
 'use strict';
 
@@ -33,24 +33,63 @@ const fromC = (pointer) => {
 
 const PDF_OPTIONS = JSON.stringify({ ExportBookmarks: { type: 'boolean', value: 'true' } });
 
-/** The service worker keeps a copy, so the big download happens once and works offline afterwards. */
-const fetchEngine = async (file) => {
-    const response = await fetch(BASE + file);
-    if (!response.ok) throw new Error(`Could not download the converter (${response.status}).`);
-    return response;
+const QUIET = 15_000;
+const TRIES = 4;
+
+class DownloadError extends Error {}
+
+const inTime = (promise) => {
+    let timer;
+    return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new DownloadError('quiet')), QUIET); })]).finally(() => clearTimeout(timer));
 };
 
-const unpack = (response, onBytes) => response.body
-    .pipeThrough(new TransformStream({
-        transform(chunk, controller) {
-            onBytes(chunk.byteLength);
-            controller.enqueue(chunk);
+/**
+ * A large file, unpacked. A connection that goes quiet is replaced, and the download continues where it stopped.
+ * The service worker keeps a copy of a download that came in one piece, so it works offline afterwards.
+ */
+const download = (file, size, onBytes) => {
+    let reader = null;
+    let abort = null;
+    let tag = '';
+    let offset = 0;
+    let failures = 0;
+    const connect = async () => {
+        abort = new AbortController();
+        const headers = offset > 0 ? { Range: `bytes=${offset}-`, ...(tag ? { 'If-Range': tag } : {}) } : {};
+        const response = await inTime(fetch(BASE + file, { headers, signal: abort.signal }));
+        if (response.status !== (offset > 0 ? 206 : 200)) throw new DownloadError(`status ${response.status}`);
+        tag = response.headers.get('etag') ?? '';
+        if (tag.startsWith('W/')) tag = '';
+        reader = response.body.getReader();
+    };
+    return new ReadableStream({
+        async pull(controller) {
+            for (;;) {
+                try {
+                    if (!reader) await connect();
+                    const { done, value } = await inTime(reader.read());
+                    if (done && offset < size) throw new DownloadError('incomplete');
+                    if (done) { controller.close(); return; }
+                    offset += value.byteLength;
+                    failures = 0;
+                    onBytes(value.byteLength);
+                    controller.enqueue(value);
+                    return;
+                } catch (error) {
+                    abort?.abort();
+                    reader = null;
+                    failures += 1;
+                    if (failures > TRIES) { controller.error(new DownloadError(error instanceof Error ? error.message : String(error))); return; }
+                    await new Promise((done) => setTimeout(done, failures * 1000));
+                }
+            }
         },
-    }))
-    .pipeThrough(new DecompressionStream('gzip'));
+        cancel() { abort?.abort(); },
+    }).pipeThrough(new DecompressionStream('gzip'));
+};
 
 const boot = async (scripts) => {
-    const sizes = await (await fetchEngine('sizes.json')).json();
+    const sizes = await inTime(fetch(`${BASE}sizes.json`).then((response) => response.json())).catch(() => { throw new DownloadError('sizes'); });
     const total = sizes['soffice.wasm'].packed + sizes['soffice.data'].packed;
     let loaded = 0;
     const onBytes = (count) => {
@@ -59,11 +98,9 @@ const boot = async (scripts) => {
     };
 
     const [data, wasm] = await Promise.all([
-        fetchEngine('soffice.data.gz').then((response) => new Response(unpack(response, onBytes)).arrayBuffer()),
-        fetchEngine('soffice.wasm.gz').then((response) => WebAssembly.compileStreaming(
-            new Response(unpack(response, onBytes), { headers: { 'Content-Type': 'application/wasm' } }),
-        )),
-    ]);
+        new Response(download('soffice.data.gz', sizes['soffice.data'].packed, onBytes)).arrayBuffer(),
+        WebAssembly.compileStreaming(new Response(download('soffice.wasm.gz', sizes['soffice.wasm'].packed, onBytes), { headers: { 'Content-Type': 'application/wasm' } })),
+    ]).catch((error) => { throw new DownloadError(error instanceof Error ? error.message : String(error)); });
     report({ stage: 'start' });
 
     await new Promise((resolve, reject) => {
@@ -151,7 +188,8 @@ self.onmessage = (event) => {
             postMessage({ id: request.id, type: 'done', data }, [data]);
         } catch (error) {
             if (!kit) booting = null;
-            postMessage({ id: request.id, type: 'error', message: error instanceof Error ? error.message : String(error) });
+            const cause = error instanceof DownloadError ? 'download' : kit ? 'file' : 'start';
+            postMessage({ id: request.id, type: 'error', cause, message: error instanceof Error ? error.message : String(error) });
         }
     });
 };
