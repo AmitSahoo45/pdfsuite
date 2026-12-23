@@ -27,7 +27,22 @@ const typePasswords = async (page) => {
     for (const field of await page.$$('#main input[type=password]')) await field.type('hunter22');
 };
 
+const use = async ({ slug, files, before }, when) => {
+    const page = await open(browser, slug);
+    await addFiles(page, files);
+    await page.waitForSelector('#run-hint', { timeout: 60_000 });
+    await before?.(page);
+    await page.waitForFunction(() => !document.querySelector('[aria-describedby=run-hint]').disabled, { timeout: 60_000 });
+    await page.$eval('[aria-describedby=run-hint]', (go) => go.click());
+    const outcome = await result(page, 120_000);
+    expect(outcome.ok, `${slug}: ${outcome.title}`);
+    console.log(`ok      ${slug} ${when}`);
+    await page.close();
+};
+
+const office = { slug: 'word-to-pdf', files: [f.letter] };
 const TOOLS = [
+    office,
     { slug: 'merge-pdf', files: [f.report, f.report2] },
     { slug: 'compress-pdf', files: [f.report] },
     { slug: 'protect-pdf', files: [f.report], before: typePasswords },
@@ -51,6 +66,7 @@ try {
     await page.waitForFunction(() => document.querySelector('#main')?.textContent.includes('shared photo.png'), { timeout: 30_000 });
     console.log('ok      a shared file arrives on the home page');
     await page.close();
+    await use(office, 'the first time, which keeps the converter');
 
     server.kill();
     for (let tries = 0; await answers(); tries += 1) {
@@ -58,18 +74,7 @@ try {
         await pause(250);
     }
 
-    for (const { slug, files, before } of TOOLS) {
-        page = await open(browser, slug);
-        await addFiles(page, files);
-        await page.waitForSelector('#run-hint', { timeout: 60_000 });
-        await before?.(page);
-        await page.waitForFunction(() => !document.querySelector('[aria-describedby=run-hint]').disabled, { timeout: 60_000 });
-        await page.$eval('[aria-describedby=run-hint]', (go) => go.click());
-        const outcome = await result(page, 120_000);
-        expect(outcome.ok, `${slug}: ${outcome.title}`);
-        console.log(`ok      ${slug} without a server`);
-        await page.close();
-    }
+    for (const tool of TOOLS) await use(tool, 'without a server');
     page = await open(browser, 'no-such-page');
     expect(await page.evaluate(() => document.querySelector('h1').textContent === 'You are offline'), 'an unknown page should say that there is no network');
     console.log('ok      message for pages that are not saved');

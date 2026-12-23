@@ -14,10 +14,16 @@ const keep = async (name, key, response) => {
     return response;
 };
 
+/** Answers at once and saves a copy on the side, so a large file shows its progress and a full disk stops nothing. */
+const pass = (event, name, key, response) => {
+    event.waitUntil(keep(name, key, response.clone()).catch(() => { /* works without a copy */ }));
+    return response;
+};
+
 /** Pages: the newest version when there is a network, the last one seen when there is not. */
-const page = async (request, url) => {
+const page = async (event, url) => {
     try {
-        return await keep(PAGES, url.pathname, await fetch(request));
+        return pass(event, PAGES, url.pathname, await fetch(event.request));
     } catch {
         const cache = await caches.open(PAGES);
         return await cache.match(url.pathname) ?? await cache.match('/offline') ?? Response.error();
@@ -25,11 +31,12 @@ const page = async (request, url) => {
 };
 
 /** Names of build files contain a hash, so a copy is never out of date. */
-const build = async (request) => {
+const build = async (event) => {
+    const { request } = event;
     const cache = await caches.open(BUILD);
     const old = await cache.match(request.url);
     if (old) return old;
-    const fresh = await keep(BUILD, request.url, await fetch(request));
+    const fresh = pass(event, BUILD, request.url, await fetch(request));
     // Files of versions long gone add up; the oldest come first.
     const all = await cache.keys();
     if (all.length > 900) await Promise.all(all.slice(0, 300).map((key) => cache.delete(key)));
@@ -37,14 +44,14 @@ const build = async (request) => {
 };
 
 /** Engines are large. The server is asked whether ours is still current, and only sends it again when not. */
-const engine = async (request) => {
+const engine = async (request, save) => {
     const cache = await caches.open(ENGINES);
     const old = await cache.match(request.url);
     try {
         const tag = old?.headers.get('etag');
         const fresh = await fetch(request.url, tag ? { headers: { 'If-None-Match': tag }, cache: 'no-store' } : {});
         if (fresh.status === 304) return old;
-        return await keep(ENGINES, request.url, fresh);
+        return await save(ENGINES, request.url, fresh);
     } catch (error) {
         if (old) return old;
         throw error;
@@ -65,10 +72,10 @@ self.addEventListener('fetch', (event) => {
     if (url.origin !== location.origin) return;
     if (request.method === 'POST' && url.pathname === '/open') { event.respondWith(receive(request)); return; }
     if (request.method !== 'GET' || request.headers.has('range')) return;
-    if (request.mode === 'navigate') { event.respondWith(page(request, url)); return; }
+    if (request.mode === 'navigate') { event.respondWith(page(event, url)); return; }
     if (url.pathname === LIST) return;
-    if (url.pathname.startsWith('/_next/static/')) { event.respondWith(build(request)); return; }
-    if (/^\/(vendor|fonts|workers|icons)\//.test(url.pathname)) event.respondWith(engine(request));
+    if (url.pathname.startsWith('/_next/static/')) { event.respondWith(build(event)); return; }
+    if (/^\/(vendor|fonts|workers|icons)\//.test(url.pathname)) event.respondWith(engine(request, (...copy) => pass(event, ...copy)));
 });
 
 /** Saves every page and all code, a few at a time, and forgets code of older versions. */
@@ -80,7 +87,7 @@ const saveAll = async ({ pages, engines }, tell) => {
     const jobs = [
         ...pages.map((path) => async () => keep(PAGES, path, await fetch(path, { cache: 'reload' }))),
         ...files.map((href) => async () => { if (!await builds.match(href)) await keep(BUILD, href, await fetch(href)); }),
-        ...engines.map((path) => () => engine(new Request(new URL(path, location.origin)))),
+        ...engines.map((path) => () => engine(new Request(new URL(path, location.origin)), keep)),
     ];
     const total = jobs.length;
     let done = 0;

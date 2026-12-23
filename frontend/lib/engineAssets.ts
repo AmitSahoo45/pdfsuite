@@ -2,8 +2,6 @@
 const isNode = typeof process !== 'undefined' && Boolean(process.versions?.node) && typeof window === 'undefined'
     && typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === 'undefined';
 
-export const ENGINE_CACHE = 'pdfsuite-engines';
-
 export const runsInNode = isNode;
 
 const readFromDisk = async (path: string): Promise<Uint8Array> => {
@@ -11,21 +9,10 @@ const readFromDisk = async (path: string): Promise<Uint8Array> => {
     return new Uint8Array(await fs.readFile(`${process.cwd()}/public${path}`));
 };
 
-/** Engines are kept in Cache Storage: downloaded once, then available offline. */
+/** The service worker keeps a copy: downloaded once, then available offline. */
 export const fetchEngineFile = async (path: string): Promise<Response> => {
-    const load = async () => {
-        const response = await fetch(path);
-        if (!response.ok) throw new Error(`Could not load ${path.split('/').pop()} (${response.status}). Check your connection and try again.`);
-        return response;
-    };
-
-    if (typeof caches === 'undefined') return load();
-    const cache = await caches.open(ENGINE_CACHE).catch(() => null);
-    if (!cache) return load();
-    const hit = await cache.match(path);
-    if (hit) return hit;
-    const response = await load();
-    cache.put(path, response.clone()).catch(() => { /* storage full: works, just not offline */ });
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Could not load ${path.split('/').pop()} (${response.status}). Check your connection and try again.`);
     return response;
 };
 

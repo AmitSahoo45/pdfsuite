@@ -9,7 +9,6 @@
 'use strict';
 
 const BASE = '/vendor/office/';
-const CACHE = 'pdfsuite-engines';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -34,23 +33,11 @@ const fromC = (pointer) => {
 
 const PDF_OPTIONS = JSON.stringify({ ExportBookmarks: { type: 'boolean', value: 'true' } });
 
-/** Kept in Cache Storage, so the big download happens once and works offline afterwards. */
+/** The service worker keeps a copy, so the big download happens once and works offline afterwards. */
 const fetchEngine = async (file) => {
-    const url = BASE + file;
-    try {
-        const cache = await caches.open(CACHE);
-        const hit = await cache.match(url);
-        if (hit) return hit;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Could not download the converter (${response.status}).`);
-        cache.put(url, response.clone()).catch(() => {});
-        return response;
-    } catch (error) {
-        if (error instanceof Error && error.message.startsWith('Could not')) throw error;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Could not download the converter (${response.status}).`);
-        return response;
-    }
+    const response = await fetch(BASE + file);
+    if (!response.ok) throw new Error(`Could not download the converter (${response.status}).`);
+    return response;
 };
 
 const unpack = (response, onBytes) => response.body

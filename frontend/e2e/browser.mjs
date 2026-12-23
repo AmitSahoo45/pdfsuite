@@ -5,7 +5,19 @@ export const BASE = process.env.BASE_URL ?? 'http://localhost:3111';
 
 const CHROME = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((path) => path && existsSync(path));
 
-export const launch = () => puppeteer.launch({ executablePath: CHROME, headless: true, protocolTimeout: 600_000, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+/** SHARE_URL opens a protected Vercel preview: its cookie then holds for the whole browser. */
+export const launch = async () => {
+    const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, protocolTimeout: 600_000, args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+    if (process.env.SHARE_URL) {
+        const page = await browser.newPage();
+        await page.goto(process.env.SHARE_URL, { waitUntil: 'load', timeout: 60_000 });
+        await page.close();
+    }
+    return browser;
+};
+
+/** Vercel adds its toolbar to previews, and the app's own security policy blocks it. */
+const isToolbar = (text) => text.includes('https://vercel.live/');
 
 /** Opens a page and collects everything that went wrong on it. */
 export const open = async (browser, path, { width = 1360, height = 900, dark = false, start } = {}) => {
@@ -15,9 +27,9 @@ export const open = async (browser, path, { width = 1360, height = 900, dark = f
     if (start) await page.evaluateOnNewDocument(start);
     page.problems = [];
     page.on('pageerror', (error) => page.problems.push(`error: ${error.message}`));
-    page.on('console', (message) => { if (message.type() === 'error') page.problems.push(`console: ${message.text()}`); });
-    page.on('requestfailed', (request) => { if (!/ERR_ABORTED/.test(request.failure()?.errorText ?? '')) page.problems.push(`request: ${request.url()} ${request.failure()?.errorText}`); });
-    await page.goto(`${BASE}/${path.replace(/^\//, '')}`, { waitUntil: 'networkidle2', timeout: 180_000 });
+    page.on('console', (message) => { if (message.type() === 'error' && !isToolbar(message.text())) page.problems.push(`console: ${message.text()}`); });
+    page.on('requestfailed', (request) => { if (!/ERR_ABORTED/.test(request.failure()?.errorText ?? '') && !isToolbar(request.url())) page.problems.push(`request: ${request.url()} ${request.failure()?.errorText}`); });
+    await page.goto(`${BASE}/${path.replace(/^\//, '')}`, { waitUntil: 'networkidle2', timeout: 60_000 });
     return page;
 };
 
