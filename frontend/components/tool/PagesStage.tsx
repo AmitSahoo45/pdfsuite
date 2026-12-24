@@ -61,7 +61,7 @@ export const PagePicker = ({ file, ranges, whenEmpty, onRanges, turnOf, onTurn, 
                     const on = chosen.has(page);
                     const turn = turnOf?.(page) ?? 0;
                     return (
-                        <li key={page} className="relative [content-visibility:auto]">
+                        <li key={page} className={cn('relative [content-visibility:auto]', overlay ? '[contain-intrinsic-size:auto_24rem]' : '[contain-intrinsic-size:auto_11rem] sm:[contain-intrinsic-size:auto_13rem]')}>
                             <button
                                 type="button" aria-pressed={on} aria-label={`Page ${page + 1}`} onClick={(event) => toggle(page, event.shiftKey)}
                                 className={cn('flex w-full items-center justify-center overflow-hidden rounded-sm bg-sheet p-2', !overlay && 'h-44 sm:h-52', !on && 'opacity-45 hover:opacity-80')}

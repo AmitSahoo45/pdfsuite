@@ -201,6 +201,7 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const svgRef = useRef<SVGSVGElement | null>(null);
     const dragRef = useRef<DragState | null>(null);
+    const drawnRef = useRef<PageLayout | null>(null);
     const overlaysRef = useRef(overlays);
 
     useEffect(() => {
@@ -212,15 +213,18 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
         if (!canvas || !layout)
             return;
         const controller = new AbortController();
-        (async () => {
+        // Zooming and resizing go through many sizes; a page that is already there waits until they rest.
+        const timer = setTimeout(async () => {
             try {
                 await renderPage(layout.pageIndex, canvas, zoom, controller.signal);
+                if (!controller.signal.aborted) drawnRef.current = layout;
             } catch (error) {
                 if (!controller.signal.aborted)
                     console.error('Failed to render PDF page:', error);
             }
-        })();
+        }, drawnRef.current === layout ? 150 : 0);
         return () => {
+            clearTimeout(timer);
             controller.abort();
         };
     }, [layout, renderPage, zoom]);

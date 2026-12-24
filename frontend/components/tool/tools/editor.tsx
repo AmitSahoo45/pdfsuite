@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowUpRight, Circle, Eraser, Highlighter, Image as ImageIcon, Minus, MousePointer2, PenLine, Redo2, Square, TextCursorInput, Type, Undo2, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 
 import EditCanvas from '@/components/edit/EditCanvas';
@@ -11,6 +11,7 @@ import { usePageSizes, usePdfDocument } from '@/hook/usePdfDocument';
 import { measureUiText } from '@/lib/editTextWrap';
 import type { PdfjsDocument } from '@/lib/pdfjs';
 import { readPicture } from '@/lib/pickPicture';
+import { loadReader, loadTextLines } from '@/lib/reader';
 import { cn, uuid } from '@/lib/utils';
 import type { EditTool, OverlayObject, PageLayout } from '@/types/editOverlay';
 import type { TextLine } from '@/types/pdfLayout';
@@ -50,7 +51,7 @@ const useTextLines = (doc: PdfjsDocument | null, page: number, on: boolean): Tex
         if (!on || !doc) return;
         let gone = false;
         (async () => {
-            const { readPage } = await import('@/lib/pdfLayout');
+            const { readPage } = await loadTextLines();
             const { lines } = await readPage(await doc.getPage(page + 1), page);
             if (!gone) setFound({ key: String(page), lines });
         })().catch(() => { if (!gone) setFound({ key: String(page), lines: [] }); });
@@ -64,6 +65,26 @@ const joinLine = (line: TextLine): string => line.runs.reduce((text, run, index)
     const gap = before ? run.left - before.right : 0;
     return `${text}${before && gap > line.size * 0.12 && !/\s$/.test(text) && !/^\s/.test(run.text) ? ' ' : ''}${run.text}`;
 }, '').replace(/\s+/g, ' ').trim();
+
+/** All pages at the side. Kept as it is while something moves on the page, because a long document has hundreds. */
+const PageStrip = memo(function PageStrip({ doc, pages, current, changed, onPage }: { doc: PdfjsDocument | null; pages: number; current: number; /** Numbers of the changed pages, with a comma after each. */ changed: string; onPage: (page: number) => void }) {
+    const marked = new Set(changed.split(','));
+    return (
+        <ol className="hidden max-h-[calc(100dvh-13rem)] space-y-2 overflow-y-auto pr-1 lg:block" aria-label="Pages">
+            {Array.from({ length: pages }, (_, index) => {
+                const on = marked.has(String(index));
+                return (
+                    <li key={index}>
+                        <button type="button" onClick={() => onPage(index)} aria-current={index === current} aria-label={`Page ${index + 1}${on ? ', changed' : ''}`} className="relative block w-full bg-sheet p-1 aria-[current=true]:bg-action">
+                            <PageCanvas doc={doc} index={index} width={88} className="mx-auto w-full" />
+                            <span className="absolute bottom-1.5 left-1.5 rounded-sm bg-[#001489] px-1.5 text-[0.85rem] font-semibold text-white">{index + 1}{on && ', edited'}</span>
+                        </button>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+});
 
 export const editorStage = (mode: 'edit' | 'sign') => {
     const tools = mode === 'edit' ? EDIT_TOOLS : SIGN_TOOLS;
@@ -114,7 +135,7 @@ export const editorStage = (mode: 'edit' | 'sign') => {
 
         const renderPage = useCallback(async (index: number, canvas: HTMLCanvasElement, scale: number, signal?: AbortSignal) => {
             if (!doc) return;
-            const { renderPdfjsPage } = await import('@/lib/pdfjs');
+            const { renderPdfjsPage } = await loadReader();
             const drawing = await renderPdfjsPage(await doc.getPage(index + 1), { scale: scale * Math.min(2, window.devicePixelRatio || 1) });
             if (signal?.aborted) return;
             canvas.width = drawing.canvas.width;
@@ -125,6 +146,9 @@ export const editorStage = (mode: 'edit' | 'sign') => {
 
         const layout = useMemo<PageLayout | null>(() => (size ? { pageIndex: options.page, width: size.width, height: size.height, rotation: 0, viewBox: [0, 0, size.width, size.height], userUnit: 1 } : null), [options.page, size]);
 
+        const goTo = useCallback((page: number) => { patch({ page, selectedId: null }); setEditingId(null); }, [patch]);
+        const changed = useMemo(() => [...new Set([...options.overlays.map(({ pageIndex }) => pageIndex), ...options.removed.map(({ page }) => page)])].sort((a, b) => a - b).join(','), [options.overlays, options.removed]);
+
         if (!ready) return <FileGrid files={files} actions={actions} canAdd={false} />;
         if (failed) return <p role="alert" className="text-on-band">The pages of this file could not be shown. Try Repair PDF.</p>;
 
@@ -133,7 +157,6 @@ export const editorStage = (mode: 'edit' | 'sign') => {
         const scale = zoom ?? fit;
         const own = options.overlays.filter((overlay) => overlay.pageIndex === options.page);
         const setOwn = (list: OverlayObject[]) => patch({ overlays: [...state.current.overlays.filter((overlay) => overlay.pageIndex !== options.page), ...list] });
-        const goTo = (page: number) => { patch({ page, selectedId: null }); setEditingId(null); };
 
         const pick = (tool: EditorState['tool']) => {
             if (tool === 'image') picture.current?.click();
@@ -191,21 +214,7 @@ export const editorStage = (mode: 'edit' | 'sign') => {
                     <Button look="quiet" size="sm" className="px-2 text-on-band" aria-label="Larger" onClick={() => setZoom(Math.min(4, scale * 1.2))}><ZoomIn className="size-5" aria-hidden="true" /></Button>
                 </PageSwitch>
                 <div className={cn('grid gap-3', strip && 'lg:grid-cols-[6.5rem_minmax(0,1fr)]')}>
-                    {strip && (
-                        <ol className="hidden max-h-[calc(100dvh-13rem)] space-y-2 overflow-y-auto pr-1 lg:block" aria-label="Pages">
-                            {Array.from({ length: pages }, (_, index) => {
-                                const marks = options.overlays.filter((overlay) => overlay.pageIndex === index).length + options.removed.filter((line) => line.page === index).length;
-                                return (
-                                    <li key={index}>
-                                        <button type="button" onClick={() => goTo(index)} aria-current={index === options.page} aria-label={`Page ${index + 1}${marks > 0 ? ', changed' : ''}`} className="relative block w-full bg-sheet p-1 aria-[current=true]:bg-action">
-                                            <PageCanvas doc={doc} index={index} width={88} className="mx-auto w-full" />
-                                            <span className="absolute bottom-1.5 left-1.5 rounded-sm bg-[#001489] px-1.5 text-[0.85rem] font-semibold text-white">{index + 1}{marks > 0 && ', edited'}</span>
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ol>
-                    )}
+                    {strip && <PageStrip doc={doc} pages={pages} current={options.page} changed={changed} onPage={goTo} />}
                     <div ref={room} className="min-w-0">
                         <EditCanvas
                             layout={layout} overlays={own} imageUrls={options.urls} tool={options.tool === 'change' ? 'select' : options.tool as EditTool} zoom={scale} selectedId={options.selectedId} editingTextId={editingId}

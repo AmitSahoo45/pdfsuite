@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { PdfjsDocument } from '@/lib/pdfjs';
+import { loadReader } from '@/lib/reader';
 
 export interface PageSize {
     width: number;
@@ -20,7 +21,7 @@ export const usePdfDocument = (file: Blob | null): { doc: PdfjsDocument | null; 
         if (!file) return;
         (async () => {
             try {
-                const { openPdfjs } = await import('@/lib/pdfjs');
+                const { openPdfjs } = await loadReader();
                 opened = await openPdfjs(file);
                 if (gone) void opened.destroy();
                 else setState({ doc: opened, failed: false });
@@ -52,7 +53,7 @@ export const usePdfDocuments = (files: { id: string; blob: Blob }[]): Record<str
             }
         for (const [id, blob] of wanted) {
             if (open.current.has(id)) continue;
-            const doc = import('@/lib/pdfjs').then(({ openPdfjs }) => openPdfjs(blob));
+            const doc = loadReader().then(({ openPdfjs }) => openPdfjs(blob));
             open.current.set(id, { blob, doc });
             doc.then((opened) => { if (open.current.get(id)?.doc === doc) setDocs((old) => ({ ...old, [id]: opened })); }).catch(() => { /* its card shows the problem */ });
         }
@@ -69,7 +70,10 @@ export const usePdfDocuments = (files: { id: string; blob: Blob }[]): Record<str
     return docs;
 };
 
-/** Size of every page as it is shown, in points. */
+/** Pages that are measured together. */
+const AT_ONCE = 25;
+
+/** Size of every page as it is shown, in points. Until a page was measured, it counts as large as the first one. */
 export const usePageSizes = (doc: PdfjsDocument | null): PageSize[] => {
     const [sizes, setSizes] = useState<PageSize[]>([]);
     useEffect(() => {
@@ -77,13 +81,21 @@ export const usePageSizes = (doc: PdfjsDocument | null): PageSize[] => {
         setSizes([]);
         if (!doc) return;
         (async () => {
-            const found: PageSize[] = [];
-            for (let index = 1; index <= doc.numPages; index += 1) {
-                const { width, height } = (await doc.getPage(index)).getViewport({ scale: 1 });
+            const measure = async (index: number): Promise<PageSize> => {
+                const { width, height } = (await doc.getPage(index + 1)).getViewport({ scale: 1 });
+                return { width, height };
+            };
+            const first = await measure(0);
+            const found = Array.from({ length: doc.numPages }, () => first);
+            for (let from = 0; from < found.length && !gone; from += AT_ONCE) {
+                if (from === 0) setSizes([...found]);
+                const some = await Promise.all(found.slice(from, from + AT_ONCE).map((_, at) => measure(from + at)));
                 if (gone) return;
-                found.push({ width, height });
+                // Most files have one size, and then nothing has to be drawn again.
+                const differs = some.some(({ width, height }) => width !== first.width || height !== first.height);
+                some.forEach((size, at) => { if (size.width !== first.width || size.height !== first.height) found[from + at] = size; });
+                if (differs) setSizes([...found]);
             }
-            setSizes(found);
         })().catch(() => { /* the document was closed */ });
         return () => { gone = true; };
     }, [doc]);

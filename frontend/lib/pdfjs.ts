@@ -1,6 +1,7 @@
 import { MAX_CANVAS_PIXELS, createCanvas, get2d, prepareCanvas, type AnyCanvas } from './canvas';
 import { ConnectionError } from './connection';
 import { ENGINES, assetBase, loadAsset, runsInNode } from './engineAssets';
+import { yieldToPage } from './yieldToPage';
 
 export type PdfjsModule = typeof import('pdfjs-dist');
 export type PdfjsDocument = Awaited<ReturnType<PdfjsModule['getDocument']>['promise']>;
@@ -153,12 +154,16 @@ export const renderPdfjsPage = async (page: PdfjsPage, { scale, background, with
         context.fillStyle = background ?? '#ffffff';
         context.fillRect(0, 0, canvas.width, canvas.height);
     }
-    await page.render({
+    const task = page.render({
         canvasContext: context as unknown as CanvasRenderingContext2D,
         viewport,
         background: background === 'transparent' ? 'rgba(0,0,0,0)' : undefined,
         annotationMode: withoutAnnotations ? pdfjs.AnnotationMode.DISABLE : pdfjs.AnnotationMode.ENABLE,
+        // Draws in tabs that are not in front as well.
         intent: 'print',
-    }).promise;
+    });
+    // With this intent, pdf.js draws the whole page in one go, and a map with many lines would freeze the screen.
+    if (typeof document !== 'undefined') task.onContinue = yieldToPage;
+    await task.promise;
     return { canvas, scale: used };
 };

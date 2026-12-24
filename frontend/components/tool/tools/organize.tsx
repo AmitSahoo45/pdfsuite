@@ -4,7 +4,7 @@ import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, clos
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Copy, RotateCw, Trash2 } from 'lucide-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import Button from '@/components/ui/button';
 import { TOOLS } from '@/constants/tools';
@@ -102,8 +102,29 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
         useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
         useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
     );
-    const commit = (next: Entry[]) => onChange({ entries: next, past: [...past.slice(-49), entries] });
     const ids = useMemo(() => entries.map(({ id }) => id), [entries]);
+
+    // The cards keep these functions, so that a click draws one card again and not all of a long document.
+    const now = useRef({ entries, past, chosen, last });
+    now.current = { entries, past, chosen, last };
+    const commit = useCallback((next: Entry[]) => onChange({ entries: next, past: [...now.current.past.slice(-49), now.current.entries] }), [onChange]);
+    const turn = useCallback((which: Set<string>) => commit(now.current.entries.map((entry) => (which.has(entry.id) ? { ...entry, rotation: (entry.rotation + 90) % 360 } : entry))), [commit]);
+    const copy = useCallback((which: Set<string>) => commit(now.current.entries.flatMap((entry) => (which.has(entry.id) ? [entry, { ...entry, id: uuid() }] : [entry]))), [commit]);
+    const remove = useCallback((which: Set<string>) => { commit(now.current.entries.filter(({ id }) => !which.has(id))); setChosen(new Set()); }, [commit]);
+    const turnOne = useCallback((id: string) => turn(new Set([id])), [turn]);
+    const copyOne = useCallback((id: string) => copy(new Set([id])), [copy]);
+    const removeOne = useCallback((id: string) => remove(new Set([id])), [remove]);
+    const onSelect = useCallback((id: string, extend: boolean) => {
+        const { entries: all, chosen: before, last: from } = now.current;
+        const next = new Set(before);
+        if (extend && from) {
+            const [start, end] = [all.findIndex((entry) => entry.id === from), all.findIndex((entry) => entry.id === id)].sort((a, b) => a - b);
+            for (let index = Math.max(0, start); index <= end; index += 1) next.add(all[index].id);
+        } else if (next.has(id)) next.delete(id);
+        else next.add(id);
+        setLast(id);
+        setChosen(next);
+    }, []);
 
     if (!ready) return <FileGrid files={files} actions={actions} canAdd />;
 
@@ -118,19 +139,6 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
         rest.splice(rest.findIndex(({ id }) => id === over.id) + (forward ? 1 : 0), 0, ...group);
         commit(rest);
     };
-    const onSelect = (id: string, extend: boolean) => {
-        const next = new Set(chosen);
-        if (extend && last) {
-            const [from, to] = [ids.indexOf(last), ids.indexOf(id)].sort((a, b) => a - b);
-            for (let index = Math.max(0, from); index <= to; index += 1) next.add(ids[index]);
-        } else if (next.has(id)) next.delete(id);
-        else next.add(id);
-        setLast(id);
-        setChosen(next);
-    };
-    const turn = (which: Set<string>) => commit(entries.map((entry) => (which.has(entry.id) ? { ...entry, rotation: (entry.rotation + 90) % 360 } : entry)));
-    const copy = (which: Set<string>) => commit(entries.flatMap((entry) => (which.has(entry.id) ? [entry, { ...entry, id: uuid() }] : [entry])));
-    const remove = (which: Set<string>) => { commit(entries.filter(({ id }) => !which.has(id))); setChosen(new Set()); };
     const active = [...chosen].filter((id) => ids.includes(id));
     const quiet = 'text-on-band';
     return (
@@ -166,7 +174,7 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
                             <PageCard
                                 key={entry.id} entry={entry} position={index + 1} doc={entry.file ? docs[entry.file] : undefined} on={chosen.has(entry.id)}
                                 source={entry.file ? (files.length > 1 ? files.findIndex(({ id }) => id === entry.file) + 1 : 0) : null}
-                                onSelect={onSelect} onTurn={(id) => turn(new Set([id]))} onCopy={(id) => copy(new Set([id]))} onRemove={(id) => remove(new Set([id]))}
+                                onSelect={onSelect} onTurn={turnOne} onCopy={copyOne} onRemove={removeOne}
                             />
                         ))}
                     </ul>
