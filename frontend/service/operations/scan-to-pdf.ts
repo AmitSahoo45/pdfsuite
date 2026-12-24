@@ -3,6 +3,7 @@ import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, 
 import { createCanvas, decodeImage, encodeCanvas, get2d, prepareCanvas, releaseCanvas } from '@/lib/canvas';
 import { FULL_FRAME, clean, findCorners, packBits, straighten, type Corners, type Pixels, type ScanFilter } from '@/lib/scan';
 import { prepareImageFileForPdf } from '@/lib/imagePrepare';
+import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation, OperationFile } from '@/types/operation';
 
@@ -94,5 +95,5 @@ export const run: Operation<ScanOptions> = async (files, options, { signal, onPr
     }
     if (doc.getPageCount() === 0) throw failure ?? new Error('Add at least one photo.');
     onProgress({ label: 'Saving', fraction: null });
-    return { outputs: [{ filename: `${baseNameOf(options.filename || 'scan')}.pdf`, mimeType: 'application/pdf', bytes: await doc.save() }], warnings, facts: [{ label: 'Pages', value: String(doc.getPageCount()) }] };
+    return { outputs: [{ filename: `${baseNameOf(options.filename || 'scan')}.pdf`, mimeType: 'application/pdf', bytes: await savePdf(doc) }], warnings, facts: [{ label: 'Pages', value: String(doc.getPageCount()) }] };
 };

@@ -1,6 +1,9 @@
 import { degrees, PDFDocument } from 'pdf-lib';
 
+import { SIGNATURE_WARNING } from '@/lib/digitalSignature';
+import { openPages } from '@/lib/pageCopies';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
+import { savePdf } from '@/lib/savePdf';
 import {
     buildFixedPageGroups,
     expandRangesToPageIndices,
@@ -41,15 +44,16 @@ export interface SplitPdfResult {
     warnings: SplitWarning[];
 }
 
-const addPagesWithRotation = async (
+/** What to do about a lost form or lost bookmarks. */
+export const KEEP_WITH_ORGANIZE = 'To keep them, delete the other pages with Organize PDF instead.';
+
+const addPagesWithRotation = (
     target: PDFDocument,
-    source: PDFDocument,
+    source: ReturnType<typeof openPages>,
     indices: number[],
     rotation: number
 ) => {
-    if (indices.length === 0) return;
-    const copiedPages = await target.copyPages(source, indices);
-    copiedPages.forEach((page) => {
+    source.copyTo(target, indices).forEach((page) => {
         const originalRotation = page.getRotation().angle;
         page.setRotation(degrees((originalRotation + rotation) % 360));
         target.addPage(page);
@@ -57,13 +61,13 @@ const addPagesWithRotation = async (
 };
 
 const createOutputPdf = async (
-    sourceDoc: PDFDocument,
+    source: ReturnType<typeof openPages>,
     indices: number[],
     rotation: number
 ): Promise<Uint8Array> => {
     const outDoc = await PDFDocument.create();
-    await addPagesWithRotation(outDoc, sourceDoc, indices, rotation);
-    return outDoc.save();
+    addPagesWithRotation(outDoc, source, indices, rotation);
+    return savePdf(outDoc);
 };
 
 export const splitPdfFiles = async ({
@@ -108,92 +112,44 @@ export const splitPdfFiles = async ({
                 continue;
             }
 
-            if (mode === 'range') {
-                const parsed = parsePageRanges(rangeInput, pageCount);
+            const parts: { suffix: string; indices: number[] }[] = [];
+            if (mode === 'fixed') {
+                buildFixedPageGroups(pageCount, fixedChunkSize).forEach((indices, index) => parts.push({ suffix: `part_${index + 1}`, indices }));
+            } else if (mode === 'extract-all') {
+                sourceDoc.getPageIndices().forEach((index) => parts.push({ suffix: `page_${index + 1}`, indices: [index] }));
+            } else {
+                const parsed = parsePageRanges(mode === 'range' ? rangeInput : selectedPagesInput, pageCount);
                 if (!parsed.ok) {
                     warnings.push({ fileName: fileMeta.name, message: parsed.error });
                     continue;
                 }
-
-                for (const range of parsed.ranges) {
-                    throwIfAborted(signal);
-                    const indices: number[] = [];
-                    for (let page = range.start; page <= range.end; page++) {
-                        indices.push(page - 1);
-                    }
-
-                    if (mergeOutputs && mergedDoc) {
-                        await addPagesWithRotation(mergedDoc, sourceDoc, indices, fileMeta.rotation);
-                    } else {
-                        outputs.push({
-                            filename: `${outputPrefix}_pages_${range.start}-${range.end}.pdf`,
-                            bytes: await createOutputPdf(sourceDoc, indices, fileMeta.rotation),
-                            mimeType: 'application/pdf',
-                        });
-                    }
+                if (mode === 'range') {
+                    parsed.ranges.forEach((range) => parts.push({ suffix: `pages_${range.start}-${range.end}`, indices: expandRangesToPageIndices([range]) }));
+                } else {
+                    expandRangesToPageIndices(parsed.ranges, { dedupe: true }).forEach((index) => parts.push({ suffix: `page_${index + 1}`, indices: [index] }));
                 }
-                continue;
             }
 
-            if (mode === 'fixed') {
-                const groups = buildFixedPageGroups(pageCount, fixedChunkSize);
-                for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
-                    throwIfAborted(signal);
-                    const group = groups[groupIndex];
-                    if (mergeOutputs && mergedDoc) {
-                        await addPagesWithRotation(mergedDoc, sourceDoc, group, fileMeta.rotation);
-                    } else {
-                        outputs.push({
-                            filename: `${outputPrefix}_part_${groupIndex + 1}.pdf`,
-                            bytes: await createOutputPdf(sourceDoc, group, fileMeta.rotation),
-                            mimeType: 'application/pdf',
-                        });
-                    }
-                }
-                continue;
-            }
-
-            if (mode === 'extract-all') {
-                for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-                    throwIfAborted(signal);
-                    const indices = [pageIndex];
-                    if (mergeOutputs && mergedDoc) {
-                        await addPagesWithRotation(mergedDoc, sourceDoc, indices, fileMeta.rotation);
-                    } else {
-                        outputs.push({
-                            filename: `${outputPrefix}_page_${pageIndex + 1}.pdf`,
-                            bytes: await createOutputPdf(sourceDoc, indices, fileMeta.rotation),
-                            mimeType: 'application/pdf',
-                        });
-                    }
-                }
-                continue;
-            }
-
-            const parsed = parsePageRanges(selectedPagesInput, pageCount);
-            if (!parsed.ok) {
-                warnings.push({ fileName: fileMeta.name, message: parsed.error });
-                continue;
-            }
-
-            const selectedIndices = expandRangesToPageIndices(parsed.ranges, { dedupe: true });
-            if (selectedIndices.length === 0) {
-                warnings.push({ fileName: fileMeta.name, message: 'No pages selected.' });
-                continue;
-            }
-
-            if (mergeOutputs && mergedDoc) {
-                await addPagesWithRotation(mergedDoc, sourceDoc, selectedIndices, fileMeta.rotation);
+            const source = openPages(sourceDoc);
+            const used = parts.flatMap(({ indices }) => indices);
+            if (mergedDoc) {
+                // All pages in one go, so that what they share is stored once.
+                addPagesWithRotation(mergedDoc, source, used, fileMeta.rotation);
             } else {
-                for (const index of selectedIndices) {
+                for (const { suffix, indices } of parts) {
                     throwIfAborted(signal);
                     outputs.push({
-                        filename: `${outputPrefix}_page_${index + 1}.pdf`,
-                        bytes: await createOutputPdf(sourceDoc, [index], fileMeta.rotation),
+                        filename: `${outputPrefix}_${suffix}.pdf`,
+                        bytes: await createOutputPdf(source, indices, fileMeta.rotation),
                         mimeType: 'application/pdf',
                     });
                 }
             }
+            if (source.signed)
+                warnings.push({ fileName: fileMeta.name, message: SIGNATURE_WARNING });
+            const loss = source.lossOf(used);
+            if (loss)
+                warnings.push({ fileName: fileMeta.name, message: `${loss} ${KEEP_WITH_ORGANIZE}` });
         } catch (error) {
             if (isAbortError(error))
                 throw error;
@@ -221,7 +177,7 @@ export const splitPdfFiles = async ({
         if (mergedDoc.getPageCount() > 0) {
             outputs.push({
                 filename: 'split_output.pdf',
-                bytes: await mergedDoc.save(),
+                bytes: await savePdf(mergedDoc),
                 mimeType: 'application/pdf',
             });
         }

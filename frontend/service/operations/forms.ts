@@ -8,6 +8,7 @@ import { fontkit } from '@/lib/fontkit';
 import { hasXfa } from '@/lib/formFields';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { scriptFontPath, scriptsIn } from '@/lib/scriptFonts';
+import { savePdf } from '@/lib/savePdf';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageLayoutsOf, pdfOutput, readBytes } from './shared';
@@ -156,7 +157,7 @@ export const run: Operation<FormsOptions> = async (files, options, context) => {
             for (const { ref } of fields) doc.context.delete(ref);
             doc.catalog.delete(PDFName.of('AcroForm'));
         }
-        return pdfOutput(file.name, options.flatten ? 'final' : 'filled', await doc.save({ updateFieldAppearances: false }));
+        return pdfOutput(file.name, options.flatten ? 'final' : 'filled', await savePdf(doc, { updateFieldAppearances: false }));
     });
     return { ...result, facts: [{ label: 'Fields filled in', value: String(filled) }] };
 };

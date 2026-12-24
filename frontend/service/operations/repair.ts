@@ -4,6 +4,7 @@ import { encodeCanvas, releaseCanvas } from '@/lib/canvas';
 import { openPdfjs, renderPdfjsPage, type PdfjsDocument } from '@/lib/pdfjs';
 import { runQpdf } from '@/lib/qpdf';
 import { rebuildFromObjects } from '@/lib/rebuildPdf';
+import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
@@ -72,7 +73,7 @@ const redrawAsPictures = async (doc: PdfjsDocument, signal: AbortSignal | undefi
         target.addPage([size.width, size.height]).drawImage(image, { x: 0, y: 0, width: size.width, height: size.height });
     }
     if (target.getPageCount() === 0) throw new Error('No page could be recovered from this file.');
-    return target.save();
+    return savePdf(target);
 };
 
 export const run: Operation<RepairOptions> = async (files, _options, context) => {

@@ -45,6 +45,7 @@ import { loadAsset } from '@/lib/engineAssets';
 import { fontkit } from '@/lib/fontkit';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { scriptFontPath, scriptsIn } from '@/lib/scriptFonts';
+import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 import type { ToolProcessingProgress } from '@/types/toolProcessing';
 import type {
@@ -591,7 +592,7 @@ export const flattenEditedPdf = async ({
         });
     }
 
-    const bytes = await pdfDoc.save();
+    const bytes = await savePdf(pdfDoc);
     throwIfAborted(signal);
 
     return {

@@ -3,6 +3,7 @@ import { PDFArray, PDFDocument, PDFName } from 'pdf-lib';
 import { SIGNATURE_WARNING, hasDigitalSignature } from '@/lib/digitalSignature';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { watermarkOverlays } from '@/lib/marks';
+import { savePdf } from '@/lib/savePdf';
 import { flattenEditedPdf } from '@/service/pdfEditService';
 import type { Operation } from '@/types/operation';
 
@@ -22,7 +23,7 @@ const moveBehindContent = async (bytes: Uint8Array, pages: number[]): Promise<Ui
         const reordered = doc.context.obj([contents.get(last), ...contents.asArray().slice(0, last)]);
         node.set(PDFName.of('Contents'), reordered);
     }
-    return doc.save();
+    return savePdf(doc);
 };
 
 export const run: Operation<WatermarkOptions> = (files, options, context) => {

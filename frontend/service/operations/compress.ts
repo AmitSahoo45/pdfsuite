@@ -5,6 +5,7 @@ import { findImagePlacements } from '@/lib/imagePlacements';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { runQpdf } from '@/lib/qpdf';
 import { formatBytes } from '@/lib/format';
+import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
@@ -211,7 +212,7 @@ export const compressBytes = async (
         await shrinkPicture(doc, pictures[index], settings).catch(() => false);
     }
     dropExtras(doc);
-    const saved = await doc.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
+    const saved = await savePdf(doc, { useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
     return squeeze(saved);
 };
 

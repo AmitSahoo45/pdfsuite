@@ -1,4 +1,5 @@
 import { readTrailerEncryption } from '@/lib/pdfEncryption';
+import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 
 // pdf-lib cannot decrypt, so Unlock uses @cantoo/pdf-lib (a pdf-lib fork with the pdf.js
@@ -89,7 +90,7 @@ export const unlockPdfBytes = async (
     }
     context.trailerInfo.Encrypt = undefined;
 
-    const output = await pdfDoc.save({ useObjectStreams: false });
+    const output = await savePdf(pdfDoc, { useObjectStreams: false });
     throwIfAborted(signal);
 
     if (readTrailerEncryption(output) !== false)

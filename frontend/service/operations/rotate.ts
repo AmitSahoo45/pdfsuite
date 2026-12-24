@@ -1,6 +1,7 @@
 import { degrees } from 'pdf-lib';
 
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
+import { savePdf } from '@/lib/savePdf';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageRotation, pagesFromRange, pdfOutput, readBytes, visibleBox } from './shared';
@@ -26,5 +27,5 @@ export const run: Operation<RotateOptions> = (files, options, context) =>
                 turn(page, options.angle);
             }
         }
-        return pdfOutput(file.name, 'rotated', await doc.save());
+        return pdfOutput(file.name, 'rotated', await savePdf(doc));
     });

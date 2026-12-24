@@ -1,4 +1,5 @@
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
+import { savePdf } from '@/lib/savePdf';
 import type { Operation } from '@/types/operation';
 
 import { eachFile, pageRotation, pagesFromRange, pdfOutput, readBytes, visibleBox } from './shared';
@@ -36,5 +37,5 @@ export const run: Operation<CropOptions> = (files, options, context) =>
             page.setBleedBox(x, y, width, height);
             page.setArtBox(x, y, width, height);
         });
-        return pdfOutput(file.name, 'cropped', await doc.save());
+        return pdfOutput(file.name, 'cropped', await savePdf(doc));
     });

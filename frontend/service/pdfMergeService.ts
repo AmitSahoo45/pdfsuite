@@ -1,6 +1,9 @@
 import { degrees, PDFDocument } from 'pdf-lib';
 
+import { SIGNATURE_WARNING } from '@/lib/digitalSignature';
+import { openPages } from '@/lib/pageCopies';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
+import { savePdf } from '@/lib/savePdf';
 import { isAbortError, throwIfAborted } from '@/service/processing';
 import type { ToolProcessingProgress } from '@/types/toolProcessing';
 
@@ -24,6 +27,8 @@ export interface MergePdfOptions {
 export interface MergePdfResult {
     bytes: Uint8Array;
     warnings: MergeWarning[];
+    /** Pages added per file, in the order of `files`. 0 for a file that was skipped. */
+    pageCounts: number[];
 }
 
 export const mergePdfFiles = async ({
@@ -34,12 +39,14 @@ export const mergePdfFiles = async ({
     throwIfAborted(signal);
 
     const warnings: MergeWarning[] = [];
+    const pageCounts: number[] = [];
     const mergedPdf = await PDFDocument.create();
     const total = files.length;
     let completed = 0;
 
     for (const fileMeta of files) {
         throwIfAborted(signal);
+        const pagesBefore = mergedPdf.getPageCount();
 
         try {
             const pdfBytes = await fileMeta.file.arrayBuffer();
@@ -53,12 +60,17 @@ export const mergePdfFiles = async ({
                     message: 'File has no pages and was skipped.',
                 });
             } else {
-                const copiedPages = await mergedPdf.copyPages(doc, indices);
-                copiedPages.forEach((page) => {
+                const source = openPages(doc);
+                source.copyTo(mergedPdf, indices).forEach((page) => {
                     const originalRotation = page.getRotation().angle;
                     page.setRotation(degrees((originalRotation + fileMeta.rotation) % 360));
                     mergedPdf.addPage(page);
                 });
+                if (source.signed)
+                    warnings.push({ fileName: fileMeta.name, message: SIGNATURE_WARNING });
+                const loss = source.lossOf(indices);
+                if (loss)
+                    warnings.push({ fileName: fileMeta.name, message: `${loss} Keep the original file if you still need them.` });
             }
         } catch (error) {
             if (isAbortError(error))
@@ -71,6 +83,7 @@ export const mergePdfFiles = async ({
                     : 'Error processing file during merge.',
             });
         } finally {
+            pageCounts.push(mergedPdf.getPageCount() - pagesBefore);
             completed += 1;
             onProgress?.({
                 completed,
@@ -85,11 +98,12 @@ export const mergePdfFiles = async ({
     if (mergedPdf.getPageCount() === 0)
         throw new Error('No pages could be added to the merged document. Check input files.');
 
-    const bytes = await mergedPdf.save();
+    const bytes = await savePdf(mergedPdf);
     throwIfAborted(signal);
 
     return {
         bytes,
         warnings,
+        pageCounts,
     };
 };

@@ -2,6 +2,7 @@ import { SIGNATURE_WARNING, hasDigitalSignature } from '@/lib/digitalSignature';
 import { pdfToViewport } from '@/lib/editCoords';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { stripText } from '@/lib/stripText';
+import { savePdf } from '@/lib/savePdf';
 import { flattenEditedPdf } from '@/service/pdfEditService';
 import type { EditImageBytes, OverlayObject } from '@/types/editOverlay';
 import type { Operation } from '@/types/operation';
@@ -24,7 +25,7 @@ export const applyOverlays = (suffix: string): Operation<EditOptions> => (files,
                 return !lines.some((line) => x >= line.x - 1 && x <= line.x + line.width + 1 && y >= line.y && y <= line.y + line.height);
             });
         }
-        const sourceBytes = removed.length > 0 ? await doc.save({ updateFieldAppearances: false }) : await readBytes(file);
+        const sourceBytes = removed.length > 0 ? await savePdf(doc, { updateFieldAppearances: false }) : await readBytes(file);
         const { bytes } = await flattenEditedPdf({
             sourceBytes, overlays, images, pageLayouts, originalFilename: file.name,
             signal: context.signal, onProgress: ({ completed, total }) => report(completed / total),

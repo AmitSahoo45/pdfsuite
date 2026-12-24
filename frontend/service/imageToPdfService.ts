@@ -20,6 +20,7 @@ import {
     normalizeExifOrientation,
     orientedSize,
 } from '@/lib/imageToPdfLayout';
+import { savePdf } from '@/lib/savePdf';
 import { isAbortError, throwIfAborted } from '@/service/processing';
 import type {
     ImageInput,
@@ -216,7 +217,7 @@ export const convertImageSourcesToPdf = async ({
             throw new Error('No images could be converted to PDF. Check the input files.');
 
         onProgress?.({ completed: total, total, stage: 'save' });
-        const bytes = await doc.save();
+        const bytes = await savePdf(doc);
         throwIfAborted(signal);
 
         return {
@@ -252,7 +253,7 @@ export const convertImageSourcesToPdf = async ({
         }
 
         if (addedPages > 0) {
-            const bytes = await doc.save();
+            const bytes = await savePdf(doc);
             throwIfAborted(signal);
             successfulOutputs.push({
                 rawFilename: buildImagePdfFilename(source.name),

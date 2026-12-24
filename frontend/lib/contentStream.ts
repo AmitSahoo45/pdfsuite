@@ -90,6 +90,18 @@ export const pageContent = (page: PDFPage): Uint8Array => {
 
 export const decodeName = (token: string) => token.slice(1).replace(/#([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 
+/** Every name in a content stream. Also reads what looks like one inside of text and pictures, so it finds too many rather than too few. */
+export const namesIn = (bytes: Uint8Array): Set<PDFName> => {
+    const found = new Set<string>();
+    for (let at = bytes.indexOf(47); at >= 0; at = bytes.indexOf(47, at)) {
+        const start = at + 1;
+        at = start;
+        while (at < bytes.length && !isSpace(bytes[at]) && !isDelimiter(bytes[at])) at += 1;
+        found.add(String.fromCharCode(...bytes.subarray(start, Math.min(at, start + 200))));
+    }
+    return new Set([...found].map((text) => PDFName.of(text)));
+};
+
 export const formMatrix = (form: PDFStream): Matrix => {
     const own = form.dict.lookupMaybe(PDFName.of('Matrix'), PDFArray);
     return own && own.size() === 6

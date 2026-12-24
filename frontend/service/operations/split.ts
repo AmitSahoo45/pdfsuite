@@ -1,7 +1,10 @@
 import { PDFDocument } from 'pdf-lib';
 
+import { SIGNATURE_WARNING } from '@/lib/digitalSignature';
+import { openPages } from '@/lib/pageCopies';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
-import { splitPdfFiles } from '@/service/pdfSplitService';
+import { savePdf } from '@/lib/savePdf';
+import { KEEP_WITH_ORGANIZE, splitPdfFiles } from '@/service/pdfSplitService';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
@@ -12,20 +15,21 @@ import { type SplitOptions } from './options';
 
 export { DEFAULT_SPLIT_OPTIONS, type SplitOptions } from './options';
 
-const partOf = async (source: PDFDocument, start: number, end: number): Promise<Uint8Array> => {
+const partOf = async (source: ReturnType<typeof openPages>, start: number, end: number): Promise<Uint8Array> => {
     const part = await PDFDocument.create();
-    const pages = await part.copyPages(source, Array.from({ length: end - start }, (_, index) => start + index));
+    const pages = source.copyTo(part, Array.from({ length: end - start }, (_, index) => start + index));
     pages.forEach((page) => part.addPage(page));
-    return part.save();
+    return savePdf(part);
 };
 
 export const run: Operation<SplitOptions> = async (files, options, context) => {
     if (options.mode === 'size') {
         const limit = options.maxMegabytes * 1024 * 1024;
-        const tooLarge: string[] = [];
+        const notes: string[] = [];
         const result = await eachFile(files, context, 'Splitting', async (file, _index, report) => {
-            const source = await loadUnprotectedPdf(await readBytes(file));
-            const count = source.getPageCount();
+            const doc = await loadUnprotectedPdf(await readBytes(file));
+            const source = openPages(doc);
+            const count = doc.getPageCount();
             const parts: Uint8Array[] = [];
             let start = 0;
             while (start < count) {
@@ -36,7 +40,7 @@ export const run: Operation<SplitOptions> = async (files, options, context) => {
                 let high = count;
                 let best = await partOf(source, start, low);
                 if (best.length > limit) {
-                    tooLarge.push(`Page ${start + 1} of ${file.name} is larger than the limit by itself.`);
+                    notes.push(`Page ${start + 1} of ${file.name} is larger than the limit by itself.`);
                     high = low;
                 }
                 while (low < high) {
@@ -52,9 +56,12 @@ export const run: Operation<SplitOptions> = async (files, options, context) => {
                 parts.push(best);
                 start = low;
             }
+            if (source.signed) notes.push(`${file.name}: ${SIGNATURE_WARNING}`);
+            const loss = source.lossOf(doc.getPageIndices());
+            if (loss) notes.push(`${file.name}: ${loss} ${KEEP_WITH_ORGANIZE}`);
             return parts.map((bytes, index) => pdfOutput(file.name, `part-${index + 1}`, bytes));
         });
-        return { ...result, warnings: [...result.warnings, ...tooLarge] };
+        return { ...result, warnings: [...result.warnings, ...notes] };
     }
 
     const result = await splitPdfFiles({

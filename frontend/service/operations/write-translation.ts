@@ -9,6 +9,7 @@ import { openPdfjs } from '@/lib/pdfjs';
 import { blocksOf, readLayout, readPage, textOfRuns } from '@/lib/pdfLayout';
 import { scriptFontPath, scriptsIn } from '@/lib/scriptFonts';
 import { stripText } from '@/lib/stripText';
+import { savePdf } from '@/lib/savePdf';
 import { flattenEditedPdf, loadEditFonts } from '@/service/pdfEditService';
 import { throwIfAborted } from '@/service/processing';
 import type { TranslationOptions } from '@/types/ai';
@@ -178,7 +179,7 @@ export const run: Operation<TranslationOptions> = async ([file], { texts, target
             for (const segment of own) overlays.push(overlayFor(segment, texts[segment.id], obstacles.filter(({ of }) => of !== segment).map(({ box }) => box), measure, RTL_TARGETS.has(target)));
         }
         const touched = pages.map((page) => segments.some((segment) => segment.page === page));
-        let stripped = await pdf.save({ updateFieldAppearances: false });
+        let stripped = await savePdf(pdf, { updateFieldAppearances: false });
         let left = await runsLeft(stripped, touched);
         // Words whose command started inside a text that stays, such as a number in front of them, are still there.
         const over = left.map((runs, index) => runs.filter((run) => words[index].some((area) => holds(area, (run.left + run.right) / 2, (run.top + run.bottom) / 2, 0.5))));
@@ -189,7 +190,7 @@ export const run: Operation<TranslationOptions> = async ([file], { texts, target
                     return !runs.some((run) => y >= run.top - 1 && y <= run.bottom + 1.5 && x <= run.right);
                 });
             });
-            stripped = await pdf.save({ updateFieldAppearances: false });
+            stripped = await savePdf(pdf, { updateFieldAppearances: false });
             left = await runsLeft(stripped, touched);
         }
         overlays.push(...restore(left, stays));
@@ -203,7 +204,7 @@ export const run: Operation<TranslationOptions> = async ([file], { texts, target
         const both = await loadUnprotectedPdf(source.slice());
         const translated = await both.copyPages(await loadUnprotectedPdf(bytes), pages.map((_, index) => index));
         translated.forEach((page, index) => both.insertPage((index * 2) + 1, page));
-        return { outputs: [pdfOutput(file.name, `original-and-${suffix}`, await both.save())] };
+        return { outputs: [pdfOutput(file.name, `original-and-${suffix}`, await savePdf(both))] };
     } finally {
         await doc.destroy();
     }

@@ -1,4 +1,5 @@
 import { PDFArray, PDFContext, PDFDict, PDFDocument, PDFName, PDFParser, PDFRef, type PDFObject } from 'pdf-lib';
+import { savePdf } from './savePdf';
 
 const name = PDFName.of;
 const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'];
@@ -60,5 +61,5 @@ export const rebuildFromObjects = async (bytes: Uint8Array): Promise<Uint8Array>
     context.trailerInfo.Root = catalog![0];
 
     const Document = PDFDocument as unknown as new (context: PDFContext, ignoreEncryption: boolean, updateMetadata: boolean) => PDFDocument;
-    return new Document(context, true, false).save({ updateFieldAppearances: false, addDefaultPage: false });
+    return savePdf(new Document(context, true, false), { updateFieldAppearances: false, addDefaultPage: false });
 };
