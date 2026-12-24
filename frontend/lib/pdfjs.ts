@@ -1,3 +1,4 @@
+import { addMissing } from './addMissing.mjs';
 import { MAX_CANVAS_PIXELS, createCanvas, get2d, prepareCanvas, type AnyCanvas } from './canvas';
 import { ConnectionError } from './connection';
 import { ENGINES, assetBase, loadAsset, runsInNode } from './engineAssets';
@@ -19,6 +20,7 @@ export const loadPdfjs = (): Promise<PdfjsModule> => {
     loader ??= (async () => {
         await prepareCanvas();
         if (runsInNode) return import(/* webpackIgnore: true */ 'pdfjs-dist/legacy/build/pdf.mjs') as unknown as Promise<PdfjsModule>;
+        addMissing();
         return import('pdfjs-dist');
     })().catch((error) => {
         // The next file tries again.

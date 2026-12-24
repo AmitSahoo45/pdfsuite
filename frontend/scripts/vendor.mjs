@@ -13,6 +13,8 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { createGzip } from 'node:zlib';
 
+import { addMissing } from '../lib/addMissing.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const modules = path.join(root, 'node_modules');
 const target = path.join(root, 'public', 'vendor');
@@ -68,14 +70,15 @@ const bundles = [
     {
         name: 'pdfjs',
         packages: ['pdfjs-dist'],
-        extra: `${beforePdfWorker}${isScreenRgb}`,
+        extra: `${addMissing}${beforePdfWorker}${isScreenRgb}`,
         copy: async (src, out) => {
             const worker = await readFile(path.join(src, 'build/pdf.worker.min.mjs'), 'utf8');
             const profile = 'const t=new IccColorSpace(g.getBytes(),"ICCBased",o);';
             if (!worker.includes('new ImageDecoder(') || !worker.includes(profile))
                 throw new Error('vendor: pdf.worker.min.mjs changed, check how it reads JPEG and colour profiles.');
             await writeFile(path.join(out, 'pdf.worker.min.mjs'), [
-                '// Changed for PDFSuite: the first two functions were added, and isScreenRgb is used once.',
+                '// Changed for PDFSuite: the first three functions were added, and isScreenRgb is used once.',
+                `(${addMissing})();`,
                 `(${beforePdfWorker})();`,
                 `const isScreenRgb = ${isScreenRgb};`,
                 worker.replace(profile, `${profile.replace('const', 'let')}if(3===o&&isScreenRgb(t))t=this.rgb;`),
