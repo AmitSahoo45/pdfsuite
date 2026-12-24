@@ -38,11 +38,14 @@ const LOADERS: Record<JobId, Loader> = {
     'write-translation': () => import('./write-translation'),
 };
 
-/** Engines that a job loads only while it runs. */
+const loadFonts = () => import('@/service/pdfEditService').then(({ loadEditFonts }) => loadEditFonts());
+
+/** Engines and fonts that a job loads only while it runs. */
 const ENGINES_OF: Partial<Record<JobId, (() => Promise<unknown>)[]>> = {
     compress: [warmQpdf], protect: [warmQpdf], unlock: [warmQpdf], redact: [loadPdfjs, warmQpdf], repair: [loadPdfjs, warmQpdf],
     ocr: [loadPdfjs], 'pdf-to-jpg': [loadPdfjs], 'pdf-to-word': [loadPdfjs], 'pdf-to-excel': [loadPdfjs], 'pdf-to-powerpoint': [loadPdfjs],
-    'pdf-to-markdown': [loadPdfjs], 'pdf-to-pdfa': [loadPdfjs], compare: [loadPdfjs], 'document-text': [loadPdfjs], 'write-translation': [loadPdfjs],
+    'pdf-to-markdown': [loadPdfjs], 'pdf-to-pdfa': [loadPdfjs], compare: [loadPdfjs], 'document-text': [loadPdfjs], 'write-translation': [loadPdfjs, loadFonts],
+    edit: [loadFonts], sign: [loadFonts], watermark: [loadFonts], 'page-numbers': [loadFonts],
 };
 
 /** Loads everything a job needs before there is a file. */
