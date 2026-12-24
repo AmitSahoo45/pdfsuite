@@ -37,6 +37,34 @@ const CASES = {
         expect(files.length === 1 && (await PDFDocument.load(files[0].bytes)).getPageCount() === 6, 'the files were not joined');
         return page;
     },
+    'a page that asks for code which is gone loads itself again': async (browser) => {
+        const page = await open(browser, '');
+        await new Promise((done) => setTimeout(done, 3000));
+        // What a tab meets that was open while a new version came out.
+        await page.setBypassServiceWorker(true);
+        await page.setRequestInterception(true);
+        let missing = 0;
+        page.on('request', (request) => {
+            if (missing > 0 || !request.url().includes('/_next/static/chunks/')) { void request.continue(); return; }
+            missing += 1;
+            void request.respond({ status: 404, contentType: 'text/plain', body: 'gone' });
+        });
+        await page.$eval('#main a[href="/organize-pdf"]', (link) => link.click());
+        await goesTo(page, '/organize-pdf');
+        await page.waitForFunction(() => performance.getEntriesByType('navigation')[0].name.endsWith('/organize-pdf') && document.querySelector('#main input[type=file]'), { timeout: 30_000 });
+        expect(missing === 1, 'nothing was missing');
+        page.problems.length = 0;
+        return page;
+    },
+    'another file in a tool for one file starts afresh': async (browser) => {
+        const page = await open(browser, 'redact-pdf');
+        await addFiles(page, [f.report]);
+        const search = await page.waitForSelector('#main textarea');
+        await search.type('Permits');
+        await addFiles(page, [f.report2]);
+        await page.waitForFunction(() => document.querySelector('#main textarea')?.value === '', { timeout: 20_000 });
+        return page;
+    },
     'own workflow is kept without its password': async (browser) => {
         const page = await open(browser, 'workflows');
         await press(page, 'Rotate PDF');

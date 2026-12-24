@@ -61,6 +61,29 @@ try {
     expect(await page.evaluate(() => document.querySelector('#main').textContent.includes('Saved on this device')), 'saving failed');
     console.log('ok      saved for offline use');
 
+    // A newer version came out: this page and its code are from the one before.
+    const past = () => page.evaluate(async () => {
+        const [code, pages, payloads] = await Promise.all(['build-v1', 'pages-v1', 'payloads-v1'].map((name) => caches.open(name)));
+        const saved = await (await code.match('/saved')).json();
+        const has = async (cache, key) => Boolean(await cache.match(key));
+        return { build: saved.build, code: await has(code, '/_next/static/chunks/past.js'), page: (await pages.match('/merge-pdf'))?.headers.get('x-build'), payload: (await payloads.match('/merge-pdf'))?.headers.get('x-build') };
+    });
+    await page.evaluate(async () => {
+        const [code, pages, payloads] = await Promise.all(['build-v1', 'pages-v1', 'payloads-v1'].map((name) => caches.open(name)));
+        const answer = (body, type) => new Response(body, { headers: { 'content-type': type, 'x-build': 'past' } });
+        await code.put('/_next/static/chunks/past.js', answer('', 'text/javascript'));
+        await code.put('/saved', new Response(JSON.stringify({ build: 'past', files: [`${location.origin}/_next/static/chunks/past.js`], whole: true })));
+        await pages.put('/merge-pdf', answer('<h1>Past</h1><script src="/_next/static/chunks/gone.js"></script>', 'text/html'));
+        await payloads.put('/merge-pdf', answer('', 'text/x-component'));
+        localStorage.removeItem('pdfsuite:offline');
+    });
+    await page.reload({ waitUntil: 'networkidle2' });
+    await press(page, 'Save for offline use');
+    await page.waitForFunction(() => /Saved on this device|Not everything/.test(document.querySelector('#main').textContent), { timeout: 180_000 });
+    const now = await past();
+    expect(!now.code && now.build !== 'past' && now.page === now.build && now.payload === now.build, `an older version is still here: ${JSON.stringify(now)}`);
+    console.log('ok      a new version takes the place of the old one');
+
     // What the share menu of a phone does.
     await page.evaluate(shareFile);
     await page.waitForFunction(() => document.querySelector('#main')?.textContent.includes('shared photo.png'), { timeout: 30_000 });
@@ -75,6 +98,16 @@ try {
     }
 
     for (const tool of TOOLS) await use(tool, 'without a server');
+
+    page = await open(browser, '');
+    await page.evaluate(async () => {
+        const pages = await caches.open('pages-v1');
+        await pages.put('/split-pdf', new Response('<h1>Past</h1><script src="/_next/static/chunks/gone.js"></script>', { headers: { 'content-type': 'text/html', 'x-build': 'past' } }));
+    });
+    await page.goto(`${BASE}/split-pdf`);
+    expect(await page.evaluate(() => document.querySelector('h1').textContent === 'You are offline'), 'a saved page without its code was shown');
+    console.log('ok      a saved page is only shown with its code');
+    await page.close();
     page = await open(browser, 'no-such-page');
     expect(await page.evaluate(() => document.querySelector('h1').textContent === 'You are offline'), 'an unknown page should say that there is no network');
     console.log('ok      message for pages that are not saved');

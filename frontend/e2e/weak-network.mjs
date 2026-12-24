@@ -41,8 +41,15 @@ const proxy = http.createServer((request, answer) => {
     request.pipe(onward);
 }).listen(PORT);
 
-const use = async (page, files, timeout) => {
+/** The page that is on screen was drawn, on tools that show pages. */
+const drawn = () => {
+    const [first] = document.querySelectorAll('#main canvas');
+    return !document.querySelector('#main [role=alert]') && (!first || first.classList.contains('drawn'));
+};
+
+const use = async (page, files, timeout, before) => {
     await addFiles(page, files);
+    if (before) await before(page);
     await page.waitForFunction(() => { const go = document.querySelector('[aria-describedby=run-hint]'); return go && !go.disabled; }, { timeout: 40_000 });
     await page.$eval('[aria-describedby=run-hint]', (go) => go.click());
     return result(page, timeout);
@@ -87,7 +94,11 @@ await check('code', 'code that did not arrive is fetched again', async () => {
         if (seen.size === 0) throw new Error('nothing was dropped');
     } finally { await browser.close(); }
 });
-const READY = { 'merge-pdf': [f.report, f.report2], 'compress-pdf': [f.report], 'pdf-to-jpg': [f.report], 'pdf-to-word': [f.report], 'image-to-pdf': [f.photo] };
+const READY = {
+    'merge-pdf': [f.report, f.report2], 'compress-pdf': [f.report], 'pdf-to-jpg': [f.report], 'pdf-to-word': [f.report], 'image-to-pdf': [f.photo],
+    'page-numbers': [f.report], 'watermark-pdf': [f.report], 'organize-pdf': [f.report], 'rotate-pdf': [f.report], 'split-pdf': [f.report],
+};
+const showsPages = async (page) => { await page.waitForFunction(drawn, { timeout: 20_000 }).catch(() => { throw new Error('the pages of the file were not shown'); }); };
 const browser = await launch();
 for (const [slug, files] of Object.entries(READY))
     await check('code', `${slug} needs no network once it was open for a moment`, async () => {
@@ -99,7 +110,7 @@ for (const [slug, files] of Object.entries(READY))
             const page = await open(context, slug);
             await quiet();
             mode = 'gone';
-            const { ok, title } = await use(page, files, 40_000);
+            const { ok, title } = await use(page, files, 40_000, showsPages);
             if (!ok) throw new Error(`${title} (asked for ${[...late].join(', ')})`);
         } finally { await context.close(); }
     });

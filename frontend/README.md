@@ -36,7 +36,7 @@ All are optional.
 Cloud AI is off without a key, because each request costs money. To turn it on:
 
 1. In the Claude Console, make a workspace for this site and set its spending limit. This is the hard limit.
-2. In the Vercel Firewall, add a rate limit for paths that start with `/api/`. The limit in the code only counts within one server instance.
+2. In the Vercel Firewall, add a rate limit for paths that start with `/api/`: 100 requests in 10 minutes for each address. The longest translation needs about 75 at most. The limit in the code only counts within one server instance.
 3. Make a key in that workspace and add it to the project as `ANTHROPIC_API_KEY`.
 4. Deploy again. The pages learn at build time that the cloud is there.
 

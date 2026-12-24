@@ -29,7 +29,8 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 | `app/api/html-to-pdf` | Headless Chrome behind `lib/server/guardedProxy.ts`, which blocks private addresses |
 | `app/api/ai/*` | Claude in the cloud, off without a key. `lib/server/ai.ts` asks it. |
 | `lib/warmUp.ts` | Loads what a tool needs while its page is idle, so the first file does not wait. Does nothing when the visitor saves data. |
-| `public/sw.js`, `lib/offline.ts` | Offline copy, and the cache for code and engines. Only active in production builds. |
+| `lib/reader.ts` | The `import()` of every part that a screen loads late. Add new ones here: a second `import()` of the same module gets another file name, and the warm-up would fetch the wrong one. |
+| `public/sw.js`, `lib/offline.ts` | Offline copy, and the cache for code and engines. Only active in production builds. Every answer carries its build in `X-Build` (`next.config.ts`), and a saved page is only shown together with the code of its build. |
 | `app/globals.css` | Colours and type. `data-stock` picks the paper colour of a tool group. |
 
 ## Add a tool

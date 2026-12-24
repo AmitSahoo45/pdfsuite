@@ -70,7 +70,7 @@ const PageCanvas = ({ doc, index, width, className, withoutAnnotations = false, 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [doc, index, near, target, withoutAnnotations]);
 
-    return <canvas ref={ref} style={style} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} className={cn('block bg-white', !drawn && 'animate-pulse bg-rule', className)} />;
+    return <canvas ref={ref} style={style} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} className={cn('block bg-white', drawn ? 'drawn' : 'animate-pulse bg-rule', className)} />;
 };
 
 export default PageCanvas;

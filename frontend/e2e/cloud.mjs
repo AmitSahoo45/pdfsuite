@@ -63,6 +63,8 @@ const run = async (page) => {
 const slowBrowser = () => { globalThis.Summarizer = { availability: () => new Promise(() => { }) }; };
 const ableBrowser = () => { globalThis.Summarizer = { availability: async () => 'available', create: async () => { throw new Error('this should run in the cloud'); } }; };
 
+const spanishBrowser = () => { globalThis.Translator = { availability: async ({ targetLanguage }) => (targetLanguage === 'es' ? 'available' : 'unavailable'), create: async () => { throw new Error('this should run in the cloud'); } }; };
+
 const CASES = {
     'summarizes in the cloud when the browser has no AI': async () => {
         const page = await start('summarize-pdf');
@@ -99,6 +101,22 @@ const CASES = {
         await page.select('#main select', 'es');
         await pause(1000);
         expect(await isChosen(page, CLOUD), 'the choice was lost');
+        await run(page);
+        return page;
+    },
+    'never goes from the device to the cloud by itself': async () => {
+        const page = await start('translate-pdf', { start: spanishBrowser });
+        await page.waitForFunction(() => document.querySelector('#main select').value === 'en');
+        const to = '#main div:nth-child(2) > select';
+        await page.select(to, 'es');
+        await page.waitForFunction((selector) => document.querySelector(selector).checked, { timeout: 20_000 }, DEVICE);
+        await page.select(to, 'de');
+        await page.waitForFunction((selector) => document.querySelector(selector).disabled, { timeout: 20_000 }, DEVICE);
+        await pause(500);
+        expect(!(await isChosen(page, CLOUD)), 'the cloud was chosen without asking');
+        expect(await page.$eval('[aria-describedby=run-hint]', (go) => go.disabled), 'it can run without a choice');
+        expect(asked.length === 0, 'something was sent');
+        await page.click(CLOUD);
         await run(page);
         return page;
     },

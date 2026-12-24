@@ -41,8 +41,8 @@ const securityHeaders = [
     ...(isProduction ? [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }] : []),
 ];
 
-/** Code of Next's older router, polyfills for old browsers, and fonts for letters that no page shows. */
-const NEVER_USED = /^static\/chunks\/(pages\/|(framework|main|polyfills)-(?!app))|-s\.woff2$/;
+/** Code of Next's older router and polyfills for old browsers. */
+const NEVER_USED = /^static\/chunks\/(pages\/|(framework|main|polyfills)-(?!app))/;
 
 /** Writes the names of the build files to one list, which the service worker reads to save the app on a device. */
 class OfflineList {
