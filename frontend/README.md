@@ -29,16 +29,19 @@ All are optional.
 | Variable | Effect |
 |---|---|
 | `NEXT_PUBLIC_SITE_URL` | Address for canonical links, sitemap and share cards. On Vercel the production address is used when this is missing. |
-| `ANTHROPIC_API_KEY` | Turns on Claude in the cloud for Summarize and Translate. The key comes from the [Claude Console](https://platform.claude.com). |
-| `AI_MODEL` | Another model than `claude-opus-5-6`. `claude-haiku-5-5` costs much less. |
+| `CLAUDE_API_KEY` | Turns on Claude in the cloud for Summarize and Translate, together with the store below. The key comes from the [Claude Console](https://platform.claude.com). |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | The Upstash Redis store that counts what Claude costs. Vercel adds both when the store is connected to the project. |
 | `CHROME_PATH` | Chrome for HTML to PDF and the browser tests, if it is not in the usual place |
 
-Cloud AI is off without a key, because each request costs money. To turn it on:
+Cloud AI costs money, so it is off until the key and the store are both there. It uses Claude Haiku 5.5 and spends at most $5 a month, $0.50 a day, and $0.20 a day for each visitor (`lib/server/allowance.ts`). A request only starts when its highest possible price fits into all three, and when Vercel's BotID says that a person sent it. To turn it on:
 
-1. In the Claude Console, make a workspace for this site and set its spending limit. This is the hard limit.
-2. In the Vercel Firewall, add a rate limit for paths that start with `/api/`: 100 requests in 10 minutes for each address. The longest translation needs about 75 at most. The limit in the code only counts within one server instance.
-3. Make a key in that workspace and add it to the project as `ANTHROPIC_API_KEY`.
-4. Deploy again. The pages learn at build time that the cloud is there.
+1. In the Claude Console, make a workspace for this site and set its monthly spend limit to $5. This limit holds even if everything here fails. Turn off auto-reload on the billing page.
+2. In the Vercel project, open Storage and create an Upstash for Redis database: free plan, region Washington, D.C. (iad1). Connect it to the project.
+3. Make a key in that workspace and add it to the project as `CLAUDE_API_KEY`, for Production only. Not as `ANTHROPIC_API_KEY`: deployments from before 2026-12-25 have none of these limits, and they start when they find a key under that name.
+4. In the Vercel Firewall, add a rate limit for paths that start with `/api/`: 100 requests in 10 minutes for each address. The longest translation needs about 75 at most.
+5. Deploy again. The pages learn at build time that the cloud is there.
+
+To stop it at once, disable the key in the Claude Console. Upstash deletes a free database after about 30 days without a request and writes an e-mail first; the cloud then refuses to work until there is a new one.
 
 ## Test
 
@@ -54,7 +57,7 @@ node e2e/old-browser.mjs      # every tool in a browser of 2023; starts and stop
 node e2e/offline.mjs          # offline copy; starts and stops its own server
 node e2e/a11y.mjs             # accessibility of every page
 node e2e/web.mjs              # saves real web pages; needs the internet
-node e2e/cloud.mjs            # Claude in the cloud, with a stand-in; build with ANTHROPIC_API_KEY=test first
+node e2e/cloud.mjs            # Claude in the cloud, with stand-ins; its first lines say how to build for it
 node e2e/weak-network.mjs     # downloads on a connection that freezes or breaks; add `office` or `code` for one half
 ```
 

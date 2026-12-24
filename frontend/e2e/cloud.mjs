@@ -1,5 +1,6 @@
-// Summarize and Translate in the cloud, with a stand-in for the Claude API. Build with a key first, any text will do:
-// ANTHROPIC_API_KEY=test npm run build && node e2e/cloud.mjs [part of a name]
+// Summarize and Translate in the cloud. Stand-ins take the place of Claude, the store that counts and the check for
+// robots. Build with the settings of the cloud first, any text will do:
+// CLAUDE_API_KEY=test KV_REST_API_URL=test KV_REST_API_TOKEN=test npm run build && node e2e/cloud.mjs [part of a name]
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 
@@ -14,10 +15,28 @@ const f = await makeFixtures();
 
 /** What reached Claude, and whether we gave up waiting for the answer. */
 const asked = [];
+/** What the store counted, in billionths of a dollar: for the month, the day, and the day of the visitor. */
+const counters = new Map();
+const spent = () => [...counters.values()].join();
+/** Price of 3000 tokens in and 400 out. */
+const PRICE = 3000 * 100 + 400 * 500;
 let silent = false;
-const claude = createServer(async (request, response) => {
+let robot = false;
+let broken = false;
+
+const ANSWERS = {
+    '/v1/is-bot': ({ headers }) => ({ isBot: robot || new Headers(headers).get('x-is-human') !== '{"b":0,"v":"1","e":"proof","d":0}' }),
+    '/multi-exec': (commands) => (broken ? { error: 'ERR max requests limit exceeded' } : commands.map(([command, name, amount]) => {
+        if (command === 'INCRBY') counters.set(name, (counters.get(name) ?? 0) + amount);
+        return { result: command === 'INCRBY' ? counters.get(name) : 1 };
+    })),
+    '/v1/messages/count_tokens': () => ({ input_tokens: 3000 }),
+};
+const others = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
+    const answerTo = ANSWERS[new URL(request.url, 'http://localhost').pathname];
+    if (answerTo) { response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answerTo(JSON.parse(body)))); return; }
     const { system, messages: [{ content }] } = JSON.parse(body);
     const entry = { body, givenUp: false };
     asked.push(entry);
@@ -28,17 +47,21 @@ const claude = createServer(async (request, response) => {
         : { overview: 'Rules of the harbour.', points: [{ text: 'The office opens at eight.', pages: [1, 2] }] };
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     for (const event of [
-        { type: 'message_start', message: { id: 'msg', type: 'message', role: 'assistant', model: 'claude', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+        { type: 'message_start', message: { id: 'msg', type: 'message', role: 'assistant', model: 'claude', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 3000, output_tokens: 1 } } },
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
         { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify(answer) } },
         { type: 'content_block_stop', index: 0 },
-        { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 400 } },
         { type: 'message_stop' },
     ]) response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
     response.end();
 });
-await new Promise((done) => claude.listen(3114, '127.0.0.1', done));
-const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', '3113'], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: 'http://127.0.0.1:3114' } });
+await new Promise((done) => others.listen(3114, '127.0.0.1', done));
+const OTHERS = 'http://127.0.0.1:3114';
+const server = spawn(process.execPath, ['--import', new URL('./vercel.mjs', import.meta.url).href, 'node_modules/next/dist/bin/next', 'start', '-p', '3113'], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, CLAUDE_API_KEY: 'test', ANTHROPIC_BASE_URL: OTHERS, KV_REST_API_URL: OTHERS, KV_REST_API_TOKEN: 'test', OVERRIDE_BOTID_SERVER_URL: OTHERS, VERCEL_OIDC_TOKEN: 'test' },
+});
 const browser = await launch();
 
 const CLOUD = '#main input[type=radio][value=cloud]';
@@ -49,7 +72,7 @@ const canRun = (page) => page.waitForFunction(() => !document.querySelector('[ar
 const start = async (slug, options) => {
     const page = await open(browser, slug, options);
     await addFiles(page, [f.report]);
-    await page.waitForSelector(CLOUD, { timeout: 20_000 }).catch(() => { throw new Error('the cloud is not offered: build with ANTHROPIC_API_KEY=test'); });
+    await page.waitForSelector(CLOUD, { timeout: 20_000 }).catch(() => { throw new Error('the cloud is not offered: build with its settings, see the first lines of this file'); });
     return page;
 };
 const run = async (page) => {
@@ -58,6 +81,19 @@ const run = async (page) => {
     const outcome = await result(page, 30_000);
     expect(outcome.ok, outcome.title);
     return outcome.files[0];
+};
+/** Runs a summary that the server has to refuse, before it costs anything. */
+const refuse = async (status, message) => {
+    const page = await start('summarize-pdf', { start: plainBrowser });
+    const before = spent();
+    await canRun(page);
+    await page.$eval('[aria-describedby=run-hint]', (go) => go.click());
+    const outcome = await result(page, 30_000);
+    expect(!outcome.ok && outcome.title.includes(message), outcome.title);
+    expect(asked.length === 0, 'Claude was asked');
+    expect(spent() === before, `it was counted: ${before} before, ${spent()} after`);
+    page.problems = page.problems.filter((problem) => !problem.includes(`status of ${status}`));
+    return page;
 };
 
 /** Newer versions of Chrome bring models of their own. */
@@ -79,6 +115,7 @@ const CASES = {
         expect((await say(page)).includes('Rules of the harbour.'), 'no summary on the page');
         expect(asked.length === 1 && asked[0].body.includes('Permits cost 40 dollars'), 'the text did not arrive');
         expect(!asked[0].body.includes('report'), 'the file name was sent');
+        expect(spent() === [PRICE, PRICE, PRICE].join(), `counted ${spent()}`);
         return page;
     },
     'translates in the cloud when the browser has no AI': async () => {
@@ -132,7 +169,29 @@ const CASES = {
         await press(page, 'Cancel');
         await until(() => asked.at(-1).givenUp, 'the request went on');
         silent = false;
+        // The highest price is $0.0054. Nobody wrote that much in this time.
+        await until(() => [...counters.values()].every((amount) => amount > 0 && amount < 5_000_000), `counted ${spent()}`);
         return page;
+    },
+    'refuses robots': async () => {
+        robot = true;
+        const page = await refuse(403, 'did not pass the check for robots');
+        robot = false;
+        return page;
+    },
+    'refuses everybody while nothing counts': async () => {
+        broken = true;
+        const page = await refuse(503, 'does not work right now');
+        broken = false;
+        return page;
+    },
+    // Last, because the server remembers for a minute that the limit is reached.
+    'refuses a visitor who used up the share of the day': async () => {
+        await run(await start('summarize-pdf', { start: plainBrowser }));
+        asked.length = 0;
+        const visitor = [...counters.keys()].find((name) => /^cloud:\d{4}-\d\d-\d\d:/.test(name));
+        counters.set(visitor, 200_000_000 - 1);
+        return refuse(429, 'You have reached the daily limit');
     },
 };
 
@@ -140,6 +199,7 @@ try {
     await until(() => fetch(BASE).then(({ ok }) => ok, () => false), 'the server did not start');
     for (const [name, test] of Object.entries(CASES).filter(([title]) => title.includes(process.argv[2] ?? ''))) {
         asked.length = 0;
+        counters.clear();
         try {
             const page = await test();
             expect(page.problems.length === 0, page.problems.join('; '));
@@ -153,7 +213,7 @@ try {
     }
 } finally {
     server.kill();
-    claude.close();
-    claude.closeAllConnections();
+    others.close();
+    others.closeAllConnections();
     await browser.close();
 }

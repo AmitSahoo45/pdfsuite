@@ -5,6 +5,7 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 ## Rules that are easy to break
 
 - **Files stay on the device.** No operation may send a file, its text or its name anywhere. The exceptions are listed on `/privacy`; `runsOn` in the tool definition, that page and the FAQs must stay true.
+- **Claude costs the owner money.** Ask it only through `askClaude` (`lib/server/ai.ts`), which holds back the highest price of a request before it starts (`lib/server/allowance.ts`). The prices there belong to the model there. The key must not get the name `ANTHROPIC_API_KEY`: old deployments run without any limit when they find it.
 - No AGPL or GPL dependencies. New engines go on `/licenses`.
 - No code from other hosts: `scripts/vendor.mjs` copies the engines to `public/vendor/<name>-<hash>` and writes their addresses to `constants/engines.json` (both generated, not in git). Take addresses from that file. The production CSP in `next.config.ts` allows only this origin.
 - `/vendor/` and `/fonts/` are cached for a year. A changed file in `public/fonts` needs a new name.
@@ -31,7 +32,7 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 | `components/tool/tools/*` | What differs per tool. Simple ones are all in `simple.tsx`. |
 | `lib/workflow.ts`, `components/workflow/*` | Chains of tools. Passwords and pictures are never saved. |
 | `app/api/html-to-pdf` | Headless Chrome behind `lib/server/guardedProxy.ts`, which blocks private addresses |
-| `app/api/ai/*` | Claude in the cloud, off without a key. `lib/server/ai.ts` asks it. |
+| `app/api/ai/*` | Claude in the cloud, off without a key and a store. `lib/realBrowser.ts` sends the proof that a person asks, `requirePerson` checks it. |
 | `lib/warmUp.ts` | Loads what a tool needs while its page is idle, so the first file does not wait. Does nothing when the visitor saves data. |
 | `lib/reader.ts` | The `import()` of every part that a screen loads late. Add new ones here: a second `import()` of the same module gets another file name, and the warm-up would fetch the wrong one. |
 | `public/sw.js`, `lib/offline.ts` | Offline copy, and the cache for code and engines. Only active in production builds. Every answer carries its build in `X-Build` (`next.config.ts`), and a saved page is only shown together with the code of its build. |
