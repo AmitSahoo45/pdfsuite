@@ -35,7 +35,11 @@ export interface TranslationOptions {
     output: 'pdf' | 'both' | 'word';
 }
 
-/** Most text that is sent to the cloud for one document, about 100 and 60 pages. The owner of the site pays for it. */
-export const CLOUD_LIMIT = { summarize: 250_000, translate: 150_000 } as const;
-/** Most text in one translate request. */
+/** Most text that is sent to the cloud for one document, in bytes: about 80 and 60 pages of English. The owner of the site pays for it. */
+export const CLOUD_LIMIT = { summarize: 200_000, translate: 150_000 } as const;
+/** Most text in one translate request, in bytes. */
 export const TRANSLATE_BATCH = 7000;
+
+const encoder = new TextEncoder();
+/** What Claude costs follows the bytes of a text: a Hindi letter has three and costs about as much as three English ones. */
+export const bytesOf = (text: string): number => encoder.encode(text).length;

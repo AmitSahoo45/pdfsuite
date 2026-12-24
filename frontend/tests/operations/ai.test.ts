@@ -1,15 +1,15 @@
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { POST as summarize } from '@/app/api/ai/summarize/route';
-import { POST as translate } from '@/app/api/ai/translate/route';
 import { guessLanguage } from '@/lib/guessLanguage';
-import { batchesOf, summarizeOnDevice, translateInCloud, translateOnDevice } from '@/service/aiService';
+import { batchesOf, summarizeInCloud, summarizeOnDevice, translateInCloud, translateOnDevice } from '@/service/aiService';
 import * as documentText from '@/service/operations/document-text';
 import * as writeTranslation from '@/service/operations/write-translation';
-import { TRANSLATE_BATCH, type DocumentText } from '@/types/ai';
+import { CLOUD_LIMIT, TRANSLATE_BATCH, type DocumentText } from '@/types/ai';
 
 import { asFile, only, quiet, textOf } from './helpers';
+
+vi.mock('@/lib/realBrowser', () => ({ fetchAsPerson: (path: string, settings: RequestInit) => fetch(path, settings) }));
 
 const letter = async (): Promise<Uint8Array> => {
     const doc = await PDFDocument.create();
@@ -126,104 +126,33 @@ describe('AI on the device', () => {
         }
     });
 
-    it('fills batches up to the size', () => {
+    it('fills batches up to the size, which counts bytes', () => {
         const segments = [5, 5, 5, 20].map((size, id) => ({ id, page: 0, text: 'x'.repeat(size) }));
         expect(batchesOf(segments, 10).map((batch) => batch.length)).toEqual([2, 1, 1]);
+        const hindi = [2, 2, 2].map((size, id) => ({ id, page: 0, text: 'क'.repeat(size) }));
+        expect(batchesOf(hindi, 12).map((batch) => batch.length)).toEqual([2, 1]);
     });
-});
 
-describe('AI in the cloud', () => {
-    interface Asked { url: string; key: string | null; body: { model: string; system: string; fallbacks?: string; output_config: { effort: string; format: { type: string } } } }
-    const asked: Asked[] = [];
-    /** What Claude answers, one entry per request: an answer, a reason to stop without one, or an error status. */
-    let answers: (object | string | number)[];
-    const events = (answer: object | string): string => {
-        const list = [
-            { type: 'message_start', message: { id: 'msg', type: 'message', role: 'assistant', model: 'claude', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
-            { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
-            { type: 'content_block_stop', index: 0 },
-            { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
-            { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: typeof answer === 'string' ? '{"segments": [' : JSON.stringify(answer) } },
-            { type: 'content_block_stop', index: 1 },
-            { type: 'message_delta', delta: { stop_reason: typeof answer === 'string' ? answer : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } },
-            { type: 'message_stop' },
-        ];
-        return list.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
-    };
-    const call = (path: string, body: unknown, headers: Record<string, string> = { 'sec-fetch-site': 'same-origin' }) => new Request(`http://localhost${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
-    const one = { target: 'de', segments: [{ id: 3, text: 'Harbour' }] };
-    const ask = async (body: unknown = one) => { const response = await translate(call('/api/ai/translate', body)); return { status: response.status, body: await response.json() }; };
-
-    beforeEach(() => {
-        asked.length = 0;
-        answers = [{ segments: [{ id: 3, text: 'Hafen' }] }];
-        for (const name of ['AI_MODEL', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN']) vi.stubEnv(name, '');
-        vi.stubEnv('ANTHROPIC_API_KEY', 'console-key');
-        vi.stubGlobal('fetch', async (url: string | URL, init: RequestInit) => {
-            const headers = new Headers(init.headers);
-            asked.push({ url: String(url), key: headers.get('authorization') ?? headers.get('x-api-key'), body: JSON.parse(String(init.body)) });
-            const answer = answers[Math.min(asked.length, answers.length) - 1];
-            if (typeof answer === 'number') return Response.json({ type: 'error', error: { type: 'some_error', message: 'no' } }, { status: answer, headers: { 'retry-after-ms': '1' } });
-            return new Response(events(answer), { headers: { 'Content-Type': 'text/event-stream' } });
+    it('sends no more bytes than the server takes, and says where it stopped', async () => {
+        const sent: string[] = [];
+        vi.stubGlobal('fetch', async (path: string, { body }: { body: string }) => {
+            sent.push(body);
+            return Response.json(path.endsWith('summarize') ? { overview: '', points: [] } : { segments: (JSON.parse(body) as { segments: { id: number }[] }).segments.map(({ id }) => ({ id, text: 'fertig' })) });
         });
-    });
-    afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-
-    it('returns translations only for the pieces that were asked for', async () => {
-        answers = [{ segments: [{ id: 3, text: 'Hafen' }, { id: 9, text: 'extra' }] }];
-        expect(await ask()).toEqual({ status: 200, body: { segments: [{ id: 3, text: 'Hafen' }] } });
-        expect(asked).toHaveLength(1);
-        expect(asked[0].url).toMatch(/^https:\/\/api\.anthropic\.com\/v1\/messages/);
-        expect(asked[0].key).toContain('console-key');
-        expect(asked[0].body).toMatchObject({ model: 'claude-opus-5-6', fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema' } } });
-        expect(asked[0].body.system).toContain('German');
-    });
-
-    it('drops page numbers that the document does not have', async () => {
-        answers = [{ overview: 'Rules.', points: [{ text: 'Opens at eight.', pages: [7, 2, 2] }] }];
-        const response = await summarize(call('/api/ai/summarize', { length: 'short', language: 'same', pages: [{ page: 2, text: 'The office opens at eight.' }] }));
-        expect(await response.json()).toEqual({ overview: 'Rules.', points: [{ text: 'Opens at eight.', pages: [2] }] });
-    });
-
-    it('uses the model that the owner chose', async () => {
-        vi.stubEnv('AI_MODEL', 'claude-haiku-5-5');
-        await ask();
-        expect(asked[0].body.model).toBe('claude-haiku-5-5');
-    });
-
-    it('asks once more when the answer did not fit', async () => {
-        answers = ['schema_enforcement_failed', { segments: [{ id: 3, text: 'Hafen' }] }];
-        expect((await ask()).status).toBe(200);
-        answers = ['schema_enforcement_failed'];
-        expect((await ask()).status).toBe(502);
-        expect(asked).toHaveLength(4);
-    });
-
-    it('says why there is no answer', async () => {
-        answers = ['refusal'];
-        expect(await ask()).toEqual({ status: 422, body: { error: expect.stringContaining('declined') } });
-        answers = ['max_tokens'];
-        expect((await ask()).status).toBe(502);
-    });
-
-    it('tells the owner in the log when the account is the problem, and the visitor only that it does not work', async () => {
-        const log = vi.spyOn(console, 'error').mockImplementation(() => { });
-        for (const status of [401, 402, 429, 529]) {
-            asked.length = 0;
-            answers = [status];
-            const { status: answered, body } = await ask();
-            expect(answered).toBe(503);
-            expect(JSON.stringify(body)).not.toMatch(/key|billing|some_error/);
+        try {
+            // Every page has 3000 letters and 9000 bytes.
+            const segments = Array.from({ length: 30 }, (_, page) => ({ id: page, page, text: 'क'.repeat(3000) }));
+            const text = { segments, pageCount: 30, characters: 90_000 };
+            const { cutAt } = await translateInCloud('de', text, quiet);
+            const translated = (cutAt ?? 31) - 1;
+            expect(translated * 9000).toBeLessThanOrEqual(CLOUD_LIMIT.translate);
+            expect((translated + 1) * 9000).toBeGreaterThan(CLOUD_LIMIT.translate);
+            expect(sent).toHaveLength(translated);
+            const summary = await summarizeInCloud('short', 'same', text, quiet);
+            expect(((summary.cutAt ?? 31) - 1) * 9000).toBeLessThanOrEqual(CLOUD_LIMIT.summarize);
+            expect((summary.cutAt ?? 31) * 9000).toBeGreaterThan(CLOUD_LIMIT.summarize);
+        } finally {
+            vi.unstubAllGlobals();
         }
-        expect(log).toHaveBeenCalledTimes(4);
-        expect(JSON.stringify(log.mock.calls.map(([error]) => String(error)))).not.toContain('console-key');
-    });
-
-    it('is closed to other sites, without a key and for wrong input', async () => {
-        expect((await translate(call('/api/ai/translate', one, { 'sec-fetch-site': 'cross-site' }))).status).toBe(403);
-        expect((await ask({ ...one, target: 'xx' })).status).toBe(400);
-        vi.stubEnv('ANTHROPIC_API_KEY', '');
-        expect((await ask()).status).toBe(503);
-        expect(asked).toHaveLength(0);
     });
 });

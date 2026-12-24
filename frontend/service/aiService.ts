@@ -1,14 +1,15 @@
 import { SUMMARY_LANGUAGES, startModel, summarizerApi, translatorApi, type DeviceSummarizer, type DeviceTranslator, type SummarizerSettings } from '@/lib/deviceAi';
+import { fetchAsPerson } from '@/lib/realBrowser';
 import { throwIfAborted } from '@/service/processing';
-import { CLOUD_LIMIT, TRANSLATE_BATCH, type DocumentText, type Summary, type SummaryLength, type SummaryPoint, type TextSegment } from '@/types/ai';
+import { CLOUD_LIMIT, TRANSLATE_BATCH, bytesOf, type DocumentText, type Summary, type SummaryLength, type SummaryPoint, type TextSegment } from '@/types/ai';
 import type { OperationContext } from '@/types/operation';
 
 const post = async <Answer>(path: string, body: unknown, signal?: AbortSignal): Promise<Answer> => {
     let answer: Response;
     try {
-        answer = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+        answer = await fetchAsPerson(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, signal);
     } catch (error) {
-        if (signal?.aborted) throw error;
+        if (signal?.aborted || !(error instanceof TypeError)) throw error;
         throw new Error('The server could not be reached. The cloud needs an internet connection.');
     }
     const data = await answer.json().catch(() => null) as (Answer & { error?: string }) | null;
@@ -22,14 +23,15 @@ const starting = ({ onProgress }: OperationContext) => {
     return (share: number) => onProgress({ label: 'Getting the AI model of your browser. This happens once.', fraction: share });
 };
 
-/** Groups pieces that follow each other until a group is full. */
+/** Groups pieces that follow each other until a group is full. The size is in bytes. */
 export const batchesOf = (segments: TextSegment[], size: number, most = 200): TextSegment[][] => {
     const batches: TextSegment[][] = [];
     let used = Infinity;
     for (const segment of segments) {
         const last = batches[batches.length - 1];
-        if (last && used + segment.text.length <= size && last.length < most) { last.push(segment); used += segment.text.length; }
-        else { batches.push([segment]); used = segment.text.length; }
+        const own = bytesOf(segment.text);
+        if (last && used + own <= size && last.length < most) { last.push(segment); used += own; }
+        else { batches.push([segment]); used = own; }
     }
     return batches;
 };
@@ -81,7 +83,7 @@ export const translateOnDevice = async (translator: DeviceTranslator, { segments
 export const translateInCloud = async (target: string, { segments }: DocumentText, { signal, onProgress }: OperationContext): Promise<Translated> => {
     const texts: Record<number, string> = {};
     let size = 0;
-    const chosen = segments.filter(({ text }) => { size += text.length; return size <= CLOUD_LIMIT.translate; });
+    const chosen = segments.filter(({ text }) => { size += bytesOf(text); return size <= CLOUD_LIMIT.translate; });
     const batches = batchesOf(chosen, TRANSLATE_BATCH);
     let next = 0;
     let done = 0;
@@ -129,7 +131,7 @@ const pagesOf = ({ segments }: DocumentText): { page: number; text: string }[] =
 export const summarizeInCloud = async (length: SummaryLength, language: string, text: DocumentText, { signal, onProgress }: OperationContext): Promise<{ summary: Summary; cutAt: number | null }> => {
     let size = 0;
     const all = pagesOf(text);
-    const pages = all.filter((page) => { size += page.text.length; return size <= CLOUD_LIMIT.summarize; });
+    const pages = all.filter((page) => { size += bytesOf(page.text); return size <= CLOUD_LIMIT.summarize; });
     if (pages.length === 0) throw new Error('The first page alone is too long for the cloud.');
     onProgress({ label: 'Reading the document. Long ones take a minute.', fraction: null });
     const summary = await post<Summary>('/api/ai/summarize', { length, language, pages }, signal);

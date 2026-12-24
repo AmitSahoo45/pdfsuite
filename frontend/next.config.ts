@@ -3,10 +3,15 @@ import { randomUUID } from 'node:crypto';
 import type { NextConfig } from 'next';
 import type { webpack } from 'next/dist/compiled/webpack/webpack';
 
+import { CLOUD_SETTINGS } from './constants/cloud';
+
 const isProduction = process.env.NODE_ENV === 'production';
 
 // The service worker reads the build from this header, to keep pages and the code they need together.
 const build = process.env.PDFSUITE_BUILD ??= randomUUID();
+
+const missing = CLOUD_SETTINGS.filter((name) => !process.env[name]);
+if (missing.length > 0 && missing.length < CLOUD_SETTINGS.length) console.warn(`The cloud AI stays off, because ${missing.join(' and ')} is missing.`);
 
 // Everything runs from this origin. Next's inline bootstrap needs 'unsafe-inline';
 // WebAssembly (pdf.js, qpdf, Tesseract, LibreOffice) needs 'wasm-unsafe-eval', and
@@ -65,7 +70,7 @@ const nextConfig: NextConfig = {
     generateBuildId: () => build,
     devIndicators: false,
     // The pages learn at build time whether the cloud is set up, so they need not ask. The key stays on the server.
-    env: { CLOUD_AI: process.env.ANTHROPIC_API_KEY ? 'on' : 'off' },
+    env: { CLOUD_AI: missing.length === 0 ? 'on' : 'off' },
     poweredByHeader: false,
     serverExternalPackages: ['@sparticuz/chromium', 'puppeteer-core'],
     outputFileTracingIncludes: {
