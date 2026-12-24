@@ -75,7 +75,9 @@ const nextConfig: NextConfig = {
         // Pages only change with a new version, so a page that was fetched ahead stays good for as long as a tab is likely to be open.
         staleTimes: { static: 86_400 },
     },
-    webpack: (config, { buildId, isServer, webpack }) => {
+    webpack: (config, { buildId, dev, isServer, webpack }) => {
+        // The cache on disk can give a worker the chunk numbers of an earlier build. The worker then takes a tool it never loaded for loaded, and that tool fails.
+        if (!isServer && !dev) config.cache = Object.freeze({ type: 'memory' });
         // The engines carry branches for Node that a browser never takes.
         if (!isServer) {
             config.resolve.fallback = { ...config.resolve.fallback, fs: false, 'fs/promises': false, path: false, module: false, crypto: false, url: false, os: false, https: false, http: false };
