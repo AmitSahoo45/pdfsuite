@@ -22,6 +22,20 @@ const check = async (page) => {
     return found;
 };
 
+/** Until nothing has changed for half a second. A colour on its way to another one would be measured as too pale. */
+const settled = (page) => page.evaluate(() => new Promise((done) => {
+    const started = performance.now();
+    let last = started;
+    const watch = new MutationObserver(() => { last = performance.now(); });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+    const timer = setInterval(() => {
+        if (performance.now() - last < 500 && performance.now() - started < 10_000) return;
+        clearInterval(timer);
+        watch.disconnect();
+        done();
+    }, 100);
+}));
+
 const browser = await launch();
 const queue = paths.filter((path) => only.length === 0 || only.includes(path));
 const total = queue.length;
@@ -34,6 +48,7 @@ const checkPath = async (path) => {
         if (!noFile.test(path)) {
             await addFiles(page, path === 'compare-pdf' ? [f.report, f.report2] : [pictures.has(path) ? f.photo : f.report]);
             await new Promise((done) => setTimeout(done, 2500));
+            await settled(page);
             states.push(['with a file', await check(page)]);
         }
         for (const [state, found] of states) {

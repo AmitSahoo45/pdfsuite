@@ -62,8 +62,8 @@ const convert = async () => {
     } finally { await browser.close(); }
 };
 
-/** Until nothing was asked for in the last two seconds. */
-const quiet = async () => { while (Date.now() - last < 2_000) await new Promise((done) => setTimeout(done, 100)); };
+/** Until nothing was asked for in the last four seconds. On a busy computer the next part can come after two. */
+const quiet = async () => { while (Date.now() - last < 4_000) await new Promise((done) => setTimeout(done, 100)); };
 
 let failed = 0;
 const check = async (group, name, test) => {

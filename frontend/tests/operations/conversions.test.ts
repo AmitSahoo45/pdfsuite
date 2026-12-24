@@ -234,11 +234,11 @@ describe('numbers in pdf to excel', () => {
     });
 
     it('finds the sign of a long column fast', () => {
-        const column = Array.from({ length: 40_000 }, (_, index) => `${100 + (index % 900)}.${100 + (index % 800)}.500`);
+        const column = Array.from({ length: 40_000 }, (_, index) => `${100 + (index % 900)}.${100 + Math.floor(index / 900)}.500`);
         const start = performance.now();
         expect(decimalSign(column)).toBe(',');
-        // It took 2,400 ms when every number was looked up in the list of the others.
-        expect(performance.now() - start).toBeLessThan(1200);
+        // A laptop on battery took 20 s when every number was looked up in the list of the others, and now takes 1 s.
+        expect(performance.now() - start).toBeLessThan(5000);
     });
 
     it.each([
