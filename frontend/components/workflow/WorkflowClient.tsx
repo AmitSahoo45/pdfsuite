@@ -19,7 +19,7 @@ import { isAccepted } from '@/lib/accepts';
 import { useToolRun } from '@/hook/useToolRun';
 import { count } from '@/lib/format';
 import { takeHandoff } from '@/lib/handoff';
-import { runOperation } from '@/lib/runOperation';
+import { dropSpare, runOperation } from '@/lib/runOperation';
 import { uuid } from '@/lib/utils';
 import { warmTool } from '@/lib/warmUp';
 import { whenIdle } from '@/lib/whenIdle';
@@ -82,6 +82,7 @@ const WorkflowClient = () => {
     useWorkspaceFlag(busy);
     const canWarm = !busy && steps.length > 0;
     useEffect(() => (canWarm ? whenIdle(() => warmTool(first)) : undefined), [canWarm, first]);
+    useEffect(() => dropSpare, []);
 
     const problemOf = (step: Step, index: number) => {
         const ui = SIMPLE_UIS[step.id];

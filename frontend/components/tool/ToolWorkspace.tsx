@@ -41,6 +41,19 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
 
     const onChange = useCallback((patch: object) => setOptions((old: object) => ({ ...old, ...patch })), []);
 
+    // Boxes, signatures and typed values belong to the file they were made for. Dropping another one starts afresh.
+    const only = tool.maxFiles === 1 ? files[0]?.id : undefined;
+    const [seen, setSeen] = useState(only);
+    if (only !== seen) {
+        setSeen(only);
+        if (seen) setOptions(ui.defaults);
+    }
+    // The run and the result of the old file go too.
+    useEffect(() => () => {
+        cancel();
+        reset();
+    }, [cancel, only, reset]);
+
     useEffect(() => {
         const handed = takeHandoff();
         if (handed.length > 0) actions.add(handed);
@@ -110,11 +123,11 @@ const ToolWorkspace = ({ tool, ui }: { tool: ToolDefinition; ui: ToolUi<any> }) 
                             </div>
                         )}
                         {Stage
-                            ? <Stage files={files} options={options} onChange={onChange} actions={actions} />
+                            ? <Stage key={only} files={files} options={options} onChange={onChange} actions={actions} />
                             : <FileGrid files={files} actions={actions} canSort={ui.canSort} canRotate={ui.canRotate} keepsLocked={ui.keepsLocked} canAdd={canAdd} />}
                     </div>
                     <div className={cn('lg:sticky lg:top-20 lg:self-start', !Panel && 'mx-auto w-full max-w-md')}>
-                        {Panel && <div className="space-y-5 bg-sheet p-5 text-ink lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto"><Panel options={options} onChange={onChange} files={files} /></div>}
+                        {Panel && <div className="space-y-5 bg-sheet p-5 text-ink lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto"><Panel key={only} options={options} onChange={onChange} files={files} /></div>}
                         <div className="sticky bottom-0 z-20 -mx-4 bg-sheet p-4 text-ink sm:mx-0 lg:static lg:mt-0 lg:pt-0">
                             {state.phase === 'failed' && <p role="alert" className="mb-3 break-words rounded-md bg-danger-soft p-3 text-danger">{state.message}</p>}
                             <Button size="lg" className="w-full" onClick={run} disabled={problem !== null} aria-describedby="run-hint">{label}</Button>

@@ -68,7 +68,11 @@ export const useToolFiles = (tool: Pick<ToolDefinition, 'accept' | 'maxFiles' | 
         update((list) => list.map((file) => (file.id === id ? { ...file, ...values } : file)));
     }, [update]);
 
-    useEffect(() => () => current.current.forEach((file) => revokeBlobUrl(file.preview)), []);
+    useEffect(() => () => {
+        current.current.forEach((file) => revokeBlobUrl(file.preview));
+        // Files that still wait are not read any more, and a preview that comes late is let go.
+        current.current = [];
+    }, []);
 
     const add = useCallback((incoming: File[]) => {
         const accepted: File[] = [];
