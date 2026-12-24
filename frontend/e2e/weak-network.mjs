@@ -1,8 +1,8 @@
-// Uses tools while the connection freezes or breaks: node e2e/weak-network.mjs [office|code] (the app must be running at TARGET, default localhost:3111)
+// Uses tools while the connection freezes or breaks: node e2e/weak-network.mjs [office|code] [part of a name] (the app must be running at TARGET, default localhost:3111)
 import http from 'node:http';
 
 const TARGET = new URL(process.env.TARGET ?? 'http://localhost:3111');
-const part = process.argv[2];
+const [, , part, only = ''] = process.argv;
 // Both parts can run at the same time.
 const PORT = part === 'code' ? 3117 : 3113;
 process.env.BASE_URL = `http://localhost:${PORT}`;
@@ -67,7 +67,7 @@ const quiet = async () => { while (Date.now() - last < 2_000) await new Promise(
 
 let failed = 0;
 const check = async (group, name, test) => {
-    if (part && part !== group) return;
+    if ((part && part !== group) || !name.includes(only)) return;
     const started = Date.now();
     try { await test(); console.log(`ok      ${name}  ${((Date.now() - started) / 1000).toFixed(1)} s`); } catch (error) { failed += 1; console.log(`FAILED  ${name}: ${error.message}`); }
 };
@@ -98,7 +98,10 @@ const READY = {
     'merge-pdf': [f.report, f.report2], 'compress-pdf': [f.report], 'pdf-to-jpg': [f.report], 'pdf-to-word': [f.report], 'image-to-pdf': [f.photo],
     'page-numbers': [f.report], 'watermark-pdf': [f.report], 'organize-pdf': [f.report], 'rotate-pdf': [f.report], 'split-pdf': [f.report],
 };
-const showsPages = async (page) => { await page.waitForFunction(drawn, { timeout: 20_000 }).catch(() => { throw new Error('the pages of the file were not shown'); }); };
+const ready = (slug) => async (page) => {
+    await page.waitForFunction(drawn, { timeout: 20_000 }).catch(() => { throw new Error('the pages of the file were not shown'); });
+    if (slug === 'split-pdf') await page.type('#main input[type=text], #main input:not([type])', '1-2, 3');
+};
 const browser = await launch();
 for (const [slug, files] of Object.entries(READY))
     await check('code', `${slug} needs no network once it was open for a moment`, async () => {
@@ -110,7 +113,7 @@ for (const [slug, files] of Object.entries(READY))
             const page = await open(context, slug);
             await quiet();
             mode = 'gone';
-            const { ok, title } = await use(page, files, 40_000, showsPages);
+            const { ok, title } = await use(page, files, 40_000, ready(slug));
             if (!ok) throw new Error(`${title} (asked for ${[...late].join(', ')})`);
         } finally { await context.close(); }
     });
