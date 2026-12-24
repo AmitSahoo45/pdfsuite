@@ -26,6 +26,40 @@ const gzipTo = async (from, to) => {
     await rename(`${to}.part`, to);
 };
 
+/**
+ * Runs in the browser, in front of the worker of pdf.js, which hands every picture to the page.
+ *
+ * By default a canvas lives on the graphics card. There, one page of a scan takes 35 to 140 MB that come back late,
+ * and a few scans can bring the browser down. Drawn by the processor, the same pages take nothing there and are not slower.
+ *
+ * pdf.js gives a JPEG to ImageDecoder, or in Chrome to its own decoder, which takes 20 times as long. This one stands in
+ * for ImageDecoder: it works in every browser, keeps the colours as they are in the file, and its pictures are quick to draw.
+ */
+const beforePdfWorker = () => {
+    if (!globalThis.OffscreenCanvas) return;
+    const { getContext } = OffscreenCanvas.prototype;
+    OffscreenCanvas.prototype.getContext = function plainContext(type, options) {
+        return getContext.call(this, type, { ...options, willReadFrequently: true });
+    };
+    globalThis.ImageDecoder = class {
+        static async isTypeSupported(type) { return type === 'image/jpeg'; }
+        constructor({ data, type }) { this.file = new Blob([data], { type }); }
+        async decode() { return { image: await createImageBitmap(this.file, { colorSpaceConversion: 'none' }) }; }
+        close() { }
+    };
+};
+
+/**
+ * True for a colour profile that asks for what a screen does anyway (sRGB), as nearly all do. Pictures with one are read
+ * like all others. pdf.js would decode a JPEG by itself and convert every pixel, which takes 3 s for a scanned page.
+ */
+const isScreenRgb = (space) => {
+    const colors = new Uint8ClampedArray([16, 16, 16, 200, 120, 40, 40, 200, 120, 120, 40, 200]);
+    const shown = new Uint8ClampedArray(colors.length);
+    space.getRgbBuffer(colors, 0, 4, shown, 0, 8, 0);
+    return colors.every((value, at) => Math.abs(value - shown[at]) <= 1);
+};
+
 const languages = readdirSync(path.join(modules, '@tesseract.js-data'));
 
 const scripts = readdirSync(path.join(modules, '@expo-google-fonts')).filter((name) => name.startsWith('noto-sans-'));
@@ -34,8 +68,18 @@ const bundles = [
     {
         name: 'pdfjs',
         packages: ['pdfjs-dist'],
+        extra: `${beforePdfWorker}${isScreenRgb}`,
         copy: async (src, out) => {
-            await cp(path.join(src, 'build/pdf.worker.min.mjs'), path.join(out, 'pdf.worker.min.mjs'));
+            const worker = await readFile(path.join(src, 'build/pdf.worker.min.mjs'), 'utf8');
+            const profile = 'const t=new IccColorSpace(g.getBytes(),"ICCBased",o);';
+            if (!worker.includes('new ImageDecoder(') || !worker.includes(profile))
+                throw new Error('vendor: pdf.worker.min.mjs changed, check how it reads JPEG and colour profiles.');
+            await writeFile(path.join(out, 'pdf.worker.min.mjs'), [
+                '// Changed for PDFSuite: the first two functions were added, and isScreenRgb is used once.',
+                `(${beforePdfWorker})();`,
+                `const isScreenRgb = ${isScreenRgb};`,
+                worker.replace(profile, `${profile.replace('const', 'let')}if(3===o&&isScreenRgb(t))t=this.rgb;`),
+            ].join('\n'));
             for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs'])
                 await cp(path.join(src, dir), path.join(out, dir), { recursive: true });
         },

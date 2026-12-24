@@ -1,12 +1,14 @@
 // Files for the browser tests, made here so that the repository holds no binary samples.
 import { createCanvas } from '@napi-rs/canvas';
-import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import * as docx from 'docx';
 import JSZip from 'jszip';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import PptxGenJS from 'pptxgenjs';
+
+import { srgbProfile } from '../lib/srgbProfile.ts';
 
 const LINES = ['The harbour office opens at eight.', 'Permits cost 40 dollars and last one year.', 'Call Dana Whitfield on 555 0142 for questions.', 'Boats longer than twelve metres need a pilot.'];
 
@@ -48,6 +50,24 @@ const photo = () => {
     return canvas.toBuffer('image/jpeg', 90);
 };
 
+/** Eight pages as a scanner saves them: JPEG at 300 dpi, with an orange field at the top left. Every second one has a colour profile. */
+const scans = async () => {
+    const doc = await PDFDocument.create();
+    const profile = doc.context.register(doc.context.flateStream(srgbProfile(), { N: 3 }));
+    for (let index = 0; index < 8; index += 1) {
+        const canvas = createCanvas(2480, 3508);
+        const pen = canvas.getContext('2d');
+        pen.drawImage(pageCanvas([`Page ${index + 1}`, ...LINES]), 0, 0, 2480, 3508);
+        pen.fillStyle = 'rgb(230 120 20)';
+        pen.fillRect(120, 120, 500, 300);
+        const picture = await doc.embedJpg(canvas.toBuffer('image/jpeg', 80));
+        doc.addPage([595, 842]).drawImage(picture, { x: 0, y: 0, width: 595, height: 842 });
+        await picture.embed();
+        if (index % 2) doc.context.lookup(picture.ref).dict.set(PDFName.of('ColorSpace'), doc.context.obj(['ICCBased', profile]));
+    }
+    return doc.save();
+};
+
 const sheet = async () => {
     const zip = new JSZip();
     zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
@@ -85,6 +105,7 @@ export const makeFixtures = async () => {
         form: ['form.pdf', await form()],
         photo: ['photo.jpg', photo()],
         picture: ['picture.png', pageCanvas(LINES).toBuffer('image/png')],
+        scans: ['scans.pdf', await scans()],
         sheet: ['prices.xlsx', await sheet()],
         web: ['page.html', '<!doctype html><title>Harbour</title><style>h1{color:#014}</style><h1>Harbour rules</h1><p>The harbour office opens at eight.</p>'],
     };

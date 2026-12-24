@@ -23,7 +23,7 @@ export const pixelsOf = async (bytes: Uint8Array, type: string, maxEdge: number,
     const width = Math.max(1, Math.round(image.width * scale));
     const height = Math.max(1, Math.round(image.height * scale));
     const canvas = createCanvas(turned ? height : width, turned ? width : height);
-    const pen = get2d(canvas, { willReadFrequently: true });
+    const pen = get2d(canvas);
     pen.translate(canvas.width / 2, canvas.height / 2);
     pen.rotate((rotation * Math.PI) / 180);
     pen.drawImage(image.source, -width / 2, -height / 2, width, height);

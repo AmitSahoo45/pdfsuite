@@ -182,7 +182,7 @@ export const editorStage = (mode: 'edit' | 'sign') => {
             if (signal?.aborted) return;
             canvas.width = drawing.canvas.width;
             canvas.height = drawing.canvas.height;
-            canvas.getContext('2d')?.drawImage(drawing.canvas, 0, 0);
+            canvas.getContext('2d', { willReadFrequently: true })?.drawImage(drawing.canvas, 0, 0);
             drawing.canvas.width = 0;
         }, [doc]);
 

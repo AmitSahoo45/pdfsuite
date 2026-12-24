@@ -22,8 +22,9 @@ export const createCanvas = (width: number, height: number): AnyCanvas => {
     throw new Error('This browser is too old for this tool. Update it and try again.');
 };
 
-export const get2d = (canvas: AnyCanvas, options?: CanvasRenderingContext2DSettings): AnyContext => {
-    const context = canvas.getContext('2d', options) as AnyContext | null;
+/** Drawn by the processor: all of it is read again, to save it or to show it, and on the graphics card a few scans take gigabytes. */
+export const get2d = (canvas: AnyCanvas): AnyContext => {
+    const context = canvas.getContext('2d', { willReadFrequently: true }) as AnyContext | null;
     if (!context) throw new Error('The browser ran out of memory for this page. Close other tabs and try again.');
     return context;
 };

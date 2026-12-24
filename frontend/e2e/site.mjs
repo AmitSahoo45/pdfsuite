@@ -76,6 +76,21 @@ const CASES = {
         await page.waitForFunction(() => document.querySelector('#main textarea')?.value === '', { timeout: 20_000 });
         return page;
     },
+    'scans are decoded by the browser and drawn without the graphics card': async (browser) => {
+        const page = await open(browser, 'organize-pdf');
+        await addFiles(page, [f.scans]);
+        // With its own decoder, pdf.js takes 2 to 3 s for each of these 8 pages.
+        await page.waitForFunction(() => document.querySelectorAll('#main canvas.drawn').length === 8, { timeout: 8000, polling: 100 }).catch(() => { throw new Error('the pages took longer than 8 s'); });
+        const pages = await page.$$eval('#main canvas.drawn', (all) => all.map((canvas) => {
+            const pen = canvas.getContext('2d');
+            return { plain: pen.getContextAttributes().willReadFrequently, color: [...pen.getImageData(canvas.width * 0.1, canvas.height * 0.07, 1, 1).data] };
+        }));
+        for (const { plain, color } of pages) {
+            expect(plain, 'the pages are kept on the graphics card');
+            expect([230, 120, 20].every((value, at) => Math.abs(color[at] - value) < 12), `the orange field is ${color}`);
+        }
+        return page;
+    },
     'own workflow is kept without its password': async (browser) => {
         const page = await open(browser, 'workflows');
         await press(page, 'Rotate PDF');

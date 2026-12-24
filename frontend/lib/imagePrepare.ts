@@ -106,7 +106,7 @@ const createCanvas = (width: number, height: number, fileName: string) => {
     const canvas: PageCanvas = typeof document === 'undefined'
         ? new OffscreenCanvas(width, height)
         : Object.assign(document.createElement('canvas'), { width, height });
-    const context = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+    const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null;
     if (!context) {
         releaseCanvas(canvas);
         throw new Error(`Unable to process ${fileName}. The image may be too large for this browser.`);

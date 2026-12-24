@@ -7,7 +7,11 @@ export type PdfjsModule = typeof import('pdfjs-dist');
 export type PdfjsDocument = Awaited<ReturnType<PdfjsModule['getDocument']>['promise']>;
 export type PdfjsPage = Awaited<ReturnType<PdfjsDocument['getPage']>>;
 
-const inWorker = typeof document === 'undefined' && !runsInNode;
+const onPage = typeof document !== 'undefined';
+const inWorker = !onPage && !runsInNode;
+
+/** Bytes of the largest picture that is drawn as it is on the screen: an A4 page at 300 dpi. A finer scan is made smaller in the worker. */
+const SCREEN_PICTURE = 4 * 9_000_000;
 
 let loader: Promise<PdfjsModule> | null = null;
 
@@ -109,6 +113,9 @@ export const openPdfjs = async (source: Uint8Array | Blob, password?: string, te
         ...(textOnly ? { maxImageSize: 0 } : {}),
         useSystemFonts: !runsInNode,
         isEvalSupported: false,
+        // Our copy of the worker lets the browser decode JPEG, see scripts/vendor.mjs.
+        isImageDecoderSupported: !runsInNode,
+        ...(onPage ? { canvasMaxAreaInBytes: SCREEN_PICTURE } : {}),
         cMapUrl: assetBase(`${ENGINES.pdfjs}/cmaps/`),
         cMapPacked: true,
         standardFontDataUrl: assetBase(`${ENGINES.pdfjs}/standard_fonts/`),
@@ -165,7 +172,7 @@ export const renderPdfjsPage = async (page: PdfjsPage, { scale, background, with
         intent: 'print',
     });
     // With this intent, pdf.js draws the whole page in one go, and a map with many lines would freeze the screen.
-    if (typeof document !== 'undefined') task.onContinue = yieldToPage;
+    if (onPage) task.onContinue = yieldToPage;
     await task.promise;
     return { canvas, scale: used };
 };

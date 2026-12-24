@@ -13,7 +13,8 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 - Save PDFs with `savePdf` (`lib/savePdf.ts`): pdf-lib's own `save()` rests so often that long files take ten times as long.
 - Copy some pages of a PDF with `openPages` (`lib/pageCopies.ts`). `copyPages` follows every link and brings along pages that were left out.
 - Import fontkit only from `lib/fontkit.ts`; it loads a polyfill first that Hindi text needs.
-- `pdfjs-dist` is pinned. After changing it, run all of `e2e/tools.mjs`.
+- `pdfjs-dist` is pinned, and `scripts/vendor.mjs` changes its worker. After changing either, run all of `e2e/tools.mjs` and `e2e/site.mjs`.
+- Draw PDF pages without the graphics card: `get2d` (`lib/canvas.ts`), or `{ willReadFrequently: true }` in a page component. On the card, one page of a scan takes up to 140 MB, and a few scans can crash the browser.
 - Never import `pdf-lib`, pdf.js or an operation statically from a page component. Use `await import(...)`, or the first load grows by hundreds of kB.
 - Never commit `.env*`.
 

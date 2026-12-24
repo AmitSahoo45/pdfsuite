@@ -7,8 +7,8 @@ import type { PdfjsDocument } from '@/lib/pdfjs';
 import { loadReader } from '@/lib/reader';
 import { cn } from '@/lib/utils';
 
-/** Only a few pages are drawn at once, or long documents would freeze the page. */
-const inTurn = createLimit(3);
+/** Only two pages are drawn at once: more take more memory, and are not faster. */
+const inTurn = createLimit(2);
 
 /** The second margin counts inside lists that scroll on their own. Browsers that do not know it draw a little later there. */
 const around = (margin: string): IntersectionObserverInit => ({ rootMargin: margin, scrollMargin: margin } as IntersectionObserverInit);
@@ -59,7 +59,7 @@ const PageCanvas = ({ doc, index, width, className, withoutAnnotations = false, 
             canvas.style.aspectRatio = '';
             canvas.width = drawing.canvas.width;
             canvas.height = drawing.canvas.height;
-            canvas.getContext('2d')?.drawImage(drawing.canvas, 0, 0);
+            canvas.getContext('2d', { willReadFrequently: true })?.drawImage(drawing.canvas, 0, 0);
             drawing.canvas.width = 0;
             full.current = true;
             setDrawn(true);
