@@ -2,12 +2,16 @@
 
 import React, { useEffect, useRef } from 'react';
 
+import { createDrawOverlay } from '@/components/edit/drawOverlay';
+import { focusItem, PAGE_AREA, showPanel } from '@/components/edit/focus';
 import OverlayShape from '@/components/edit/OverlayShape';
 import type { Point } from '@/lib/editCoords';
 import {
     getOverlayBounds,
+    handleArea,
     hitTestOverlay,
     moveOverlay,
+    overlayLabel,
     resizeOverlay,
     type ResizeHandle,
 } from '@/lib/editOverlayUtils';
@@ -16,11 +20,6 @@ import type {
     EditTool,
     OverlayObject,
     PageLayout,
-} from '@/types/editOverlay';
-import {
-    HIGHLIGHT_DEFAULT_COLOR,
-    HIGHLIGHT_DEFAULT_OPACITY,
-    WHITEOUT_DEFAULT_COLOR,
 } from '@/types/editOverlay';
 
 interface EditCanvasProps {
@@ -31,14 +30,16 @@ interface EditCanvasProps {
     zoom: number;
     selectedId: string | null;
     editingTextId: string | null;
-    disabled?: boolean;
     onSelect: (id: string | null) => void;
     onEditingText: (id: string | null) => void;
-    onAddOverlay: (overlay: OverlayObject) => void;
     onLiveUpdate: (id: string, overlay: OverlayObject) => void;
+    /** Someone typed in the open box of a text. */
+    onWrite: (id: string, content: string) => void;
+    /** Comes before the first change of a drag. */
     onCaptureHistory: () => void;
+    /** The browser broke the drag off, so nothing of it should stay. */
+    onTakeBack: () => void;
     setOverlays: (overlays: OverlayObject[]) => void;
-    onUpdateOverlay: (id: string, patch: Partial<OverlayObject>) => void;
     renderPage: (pageIndex: number, canvas: HTMLCanvasElement, scale: number, signal?: AbortSignal) => Promise<void>;
     /** Something new was drawn completely. */
     onFinish?: () => void;
@@ -52,11 +53,13 @@ type DragMode = 'move' | 'resize' | 'draw' | 'ink' | null;
 
 interface DragState {
     mode: DragMode;
+    /** Other fingers on the page do not take part. */
+    pointerId: number;
     overlayId?: string;
     handle?: ResizeHandle;
     start: Point;
-    last: Point;
-    snapshot: OverlayObject[];
+    /** As it was when the drag began, or the drawing so far. Several moves can come before the page is drawn again, so none counts on what shows. */
+    item?: OverlayObject;
     historyCaptured?: boolean;
 }
 
@@ -78,105 +81,6 @@ const findTopHit = (overlays: OverlayObject[], point: Point): OverlayObject | nu
     return null;
 };
 
-const createDrawOverlay = (
-    tool: EditTool,
-    pageIndex: number,
-    start: Point,
-    end: Point
-): OverlayObject | null => {
-    const x = Math.min(start.x, end.x);
-    const y = Math.min(start.y, end.y);
-    const width = Math.abs(end.x - start.x);
-    const height = Math.abs(end.y - start.y);
-
-    if (tool === 'line' || tool === 'arrow') {
-        return {
-            id: uuid(),
-            kind: tool,
-            pageIndex,
-            x1: start.x,
-            y1: start.y,
-            x2: end.x,
-            y2: end.y,
-            rotation: 0,
-            opacity: 1,
-            stroke: '#000000',
-            strokeWidth: 2,
-        };
-    }
-
-    if (tool === 'text') {
-        return {
-            id: uuid(),
-            kind: 'text',
-            pageIndex,
-            x: start.x,
-            y: start.y,
-            width: Math.max(160, width),
-            height: Math.max(36, height),
-            rotation: 0,
-            opacity: 1,
-            content: 'Text',
-            fontSize: 16,
-            color: '#000000',
-            align: 'left',
-            bold: false,
-        };
-    }
-
-    if (width < 4 && height < 4)
-        return null;
-
-    if (tool === 'rect' || tool === 'ellipse') {
-        return {
-            id: uuid(),
-            kind: tool,
-            pageIndex,
-            x,
-            y,
-            width: Math.max(8, width),
-            height: Math.max(8, height),
-            rotation: 0,
-            opacity: 1,
-            stroke: '#000000',
-            fill: null,
-            strokeWidth: 2,
-        };
-    }
-
-    if (tool === 'highlight') {
-        return {
-            id: uuid(),
-            kind: 'highlight',
-            pageIndex,
-            x,
-            y,
-            width: Math.max(8, width),
-            height: Math.max(8, height),
-            rotation: 0,
-            opacity: HIGHLIGHT_DEFAULT_OPACITY,
-            color: HIGHLIGHT_DEFAULT_COLOR,
-        };
-    }
-
-    if (tool === 'whiteout') {
-        return {
-            id: uuid(),
-            kind: 'whiteout',
-            pageIndex,
-            x,
-            y,
-            width: Math.max(8, width),
-            height: Math.max(8, height),
-            rotation: 0,
-            opacity: 1,
-            color: WHITEOUT_DEFAULT_COLOR,
-        };
-    }
-
-    return null;
-};
-
 const EditCanvas: React.FC<EditCanvasProps> = ({
     layout,
     overlays,
@@ -185,14 +89,13 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     zoom,
     selectedId,
     editingTextId,
-    disabled,
     onSelect,
     onEditingText,
-    onAddOverlay,
     onLiveUpdate,
+    onWrite,
     onCaptureHistory,
+    onTakeBack,
     setOverlays,
-    onUpdateOverlay,
     renderPage,
     onFinish,
     under,
@@ -202,11 +105,6 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     const svgRef = useRef<SVGSVGElement | null>(null);
     const dragRef = useRef<DragState | null>(null);
     const drawnRef = useRef<PageLayout | null>(null);
-    const overlaysRef = useRef(overlays);
-
-    useEffect(() => {
-        overlaysRef.current = overlays;
-    }, [overlays]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -241,20 +139,23 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
     const selectedBounds = selected ? getOverlayBounds(selected) : null;
 
     const handlePointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
-        if (disabled || !svgRef.current)
+        if (!svgRef.current || !event.isPrimary || event.button !== 0)
             return;
+        const { pointerId } = event;
         const point = toViewportPoint(event, svgRef.current, layout);
         const handle = (event.target as HTMLElement).dataset.handle as ResizeHandle | undefined;
 
         if (tool === 'select') {
             if (handle && selected) {
+                // The arrow keys go on from here. An open text box keeps the focus, or it would close.
+                if (editingTextId !== selected.id) focusItem(selected.id);
                 dragRef.current = {
                     mode: 'resize',
+                    pointerId,
                     overlayId: selected.id,
                     handle,
                     start: point,
-                    last: point,
-                    snapshot: overlays.map((overlay) => overlay),
+                    item: selected,
                     historyCaptured: false,
                 };
                 event.currentTarget.setPointerCapture(event.pointerId);
@@ -264,27 +165,30 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
             const hit = findTopHit(overlays, point);
             onSelect(hit?.id ?? null);
             onEditingText(null);
+            focusItem(hit?.id ?? null);
             if (!hit)
                 return;
 
             dragRef.current = {
                 mode: 'move',
+                pointerId,
                 overlayId: hit.id,
                 start: point,
-                last: point,
-                snapshot: overlays.map((overlay) => overlay),
+                item: hit,
                 historyCaptured: false,
             };
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
         }
 
+        focusItem(null);
         if (tool === 'ink') {
             const ink: OverlayObject = {
                 id: uuid(),
                 kind: 'ink',
                 pageIndex: layout.pageIndex,
-                points: [point],
+                // Twice, so that a tap leaves a dot.
+                points: [point, point],
                 rotation: 0,
                 opacity: 1,
                 stroke: '#000000',
@@ -295,10 +199,11 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
             onSelect(ink.id);
             dragRef.current = {
                 mode: 'ink',
+                pointerId,
                 overlayId: ink.id,
                 start: point,
-                last: point,
-                snapshot: overlays,
+                item: ink,
+                historyCaptured: true,
             };
             event.currentTarget.setPointerCapture(event.pointerId);
             return;
@@ -306,9 +211,8 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
 
         dragRef.current = {
             mode: 'draw',
+            pointerId,
             start: point,
-            last: point,
-            snapshot: overlays,
             historyCaptured: false,
         };
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -316,43 +220,32 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
 
     const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
         const drag = dragRef.current;
-        if (!drag || !svgRef.current)
+        if (!drag || !svgRef.current || drag.pointerId !== event.pointerId)
             return;
         const point = toViewportPoint(event, svgRef.current, layout);
-        const dx = point.x - drag.last.x;
-        const dy = point.y - drag.last.y;
+        const dx = point.x - drag.start.x;
+        const dy = point.y - drag.start.y;
 
         if ((drag.mode === 'move' || drag.mode === 'resize') && !drag.historyCaptured) {
-            if (Math.hypot(point.x - drag.start.x, point.y - drag.start.y) < MOVE_HISTORY_THRESHOLD)
+            if (Math.hypot(dx, dy) < MOVE_HISTORY_THRESHOLD)
                 return;
             onCaptureHistory();
             drag.historyCaptured = true;
         }
 
-        drag.last = point;
-
-        if (drag.mode === 'move' && drag.overlayId) {
-            const current = overlaysRef.current.find((overlay) => overlay.id === drag.overlayId);
-            if (current)
-                onLiveUpdate(drag.overlayId, moveOverlay(current, dx, dy));
+        if (drag.mode === 'move' && drag.item) {
+            onLiveUpdate(drag.item.id, moveOverlay(drag.item, dx, dy));
             return;
         }
 
-        if (drag.mode === 'resize' && drag.overlayId && drag.handle) {
-            const current = overlaysRef.current.find((overlay) => overlay.id === drag.overlayId);
-            if (current)
-                onLiveUpdate(drag.overlayId, resizeOverlay(current, drag.handle, dx, dy));
+        if (drag.mode === 'resize' && drag.item && drag.handle) {
+            onLiveUpdate(drag.item.id, resizeOverlay(drag.item, drag.handle, dx, dy));
             return;
         }
 
-        if (drag.mode === 'ink' && drag.overlayId) {
-            const current = overlaysRef.current.find((overlay) => overlay.id === drag.overlayId);
-            if (current && current.kind === 'ink') {
-                onLiveUpdate(drag.overlayId, {
-                    ...current,
-                    points: [...current.points, point],
-                });
-            }
+        if (drag.mode === 'ink' && drag.item?.kind === 'ink') {
+            drag.item = { ...drag.item, points: [...drag.item.points, point] };
+            onLiveUpdate(drag.item.id, drag.item);
             return;
         }
 
@@ -360,14 +253,13 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
             const draft = createDrawOverlay(tool, layout.pageIndex, drag.start, point);
             if (!draft)
                 return;
-            const withoutDraft = overlaysRef.current.filter((overlay) => overlay.id !== drag.overlayId);
             if (!drag.overlayId) {
                 if (!drag.historyCaptured) {
                     onCaptureHistory();
                     drag.historyCaptured = true;
                 }
                 drag.overlayId = draft.id;
-                setOverlays([...withoutDraft, draft]);
+                setOverlays([...overlays, draft]);
                 onSelect(draft.id);
             } else {
                 onLiveUpdate(drag.overlayId, { ...draft, id: drag.overlayId });
@@ -377,16 +269,16 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
 
     const handlePointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
         const drag = dragRef.current;
-        dragRef.current = null;
-        if (!drag)
+        if (!drag || drag.pointerId !== event.pointerId)
             return;
+        dragRef.current = null;
 
         if (drag.mode === 'draw' && !drag.overlayId && tool === 'text') {
             const created = createDrawOverlay(tool, layout.pageIndex, drag.start, drag.start);
             if (created) {
                 onCaptureHistory();
                 drag.overlayId = created.id;
-                setOverlays([...overlaysRef.current, created]);
+                setOverlays([...overlays, created]);
                 onSelect(created.id);
                 onEditingText(created.id);
             }
@@ -397,6 +289,8 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
         if (tool !== 'select' && tool !== 'image' && drag.overlayId) {
             onSelect(drag.overlayId);
             onFinish?.();
+            // Text has its box open, and that takes the focus.
+            if (tool !== 'text') focusItem(drag.overlayId);
         }
 
         try {
@@ -406,6 +300,16 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
         }
     };
 
+    /** The browser scrolls the page instead, or something came in between. */
+    const handlePointerCancel = (event: React.PointerEvent<SVGSVGElement>) => {
+        const drag = dragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId)
+            return;
+        dragRef.current = null;
+        if (drag.historyCaptured)
+            onTakeBack();
+    };
+
     const handleDoubleClick = (event: React.PointerEvent<SVGSVGElement>) => {
         if (!svgRef.current)
             return;
@@ -413,17 +317,37 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
         const hit = findTopHit(overlays, point);
         if (hit?.kind === 'text') {
             onSelect(hit.id);
-            onCaptureHistory();
             onEditingText(hit.id);
         }
     };
 
-    const handles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+    const handleKeyDown = (event: React.KeyboardEvent, overlay: OverlayObject) => {
+        if (event.key !== 'Enter')
+            return;
+        // Otherwise the key would also press or write in what gets the focus.
+        event.preventDefault();
+        if (event.repeat)
+            return;
+        if (overlay.kind === 'text') {
+            onSelect(overlay.id);
+            onEditingText(overlay.id);
+        } else {
+            showPanel();
+        }
+    };
+
+    // Eight areas for a finger would cover a signature, so there only the corners have one.
+    const coarse = selected !== null && window.matchMedia('(pointer: coarse)').matches;
+    const line = selected?.kind === 'line' || selected?.kind === 'arrow' ? selected : null;
+    const handles: ResizeHandle[] = line ? ['nw', 'se'] : coarse ? ['nw', 'ne', 'se', 'sw'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+    const handleReach = (coarse ? 20 : 14) / zoom;
     const handleSize = 12 / zoom;
+    // On the corners of a short line of text they would hide its first letters.
+    const handleGap = selectedBounds && !line && Math.min(selectedBounds.width, selectedBounds.height) * zoom < 36 ? handleSize / 2 : 0;
     const cursor = tool === 'select' ? 'default' : 'crosshair';
 
     return (
-        <div tabIndex={0} role="region" aria-label="Page being edited" className="relative max-h-[calc(100dvh-13rem)] min-h-80 flex-1 overflow-auto">
+        <div id={PAGE_AREA} tabIndex={0} role="region" aria-label="Page being edited" className="relative max-h-[calc(100dvh-13rem)] min-h-80 flex-1 overflow-auto">
             <div
                 className="relative mx-auto"
                 style={{ width: layout.width * zoom, height: layout.height * zoom }}
@@ -435,20 +359,48 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                     className={cn('absolute inset-0 h-full w-full', tool === 'select' && !selected ? 'touch-pan-x touch-pan-y' : 'touch-none')}
                     viewBox={`0 0 ${layout.width} ${layout.height}`}
                     style={{ cursor }}
+                    // The handler below gives the focus to the item that it picks, which is not always the one under the pointer.
+                    onMouseDown={(event) => event.preventDefault()}
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerUp}
+                    onPointerCancel={handlePointerCancel}
                     onDoubleClick={handleDoubleClick}
                 >
-                    {overlays.map((overlay) => (
-                        <OverlayShape
-                            key={overlay.id}
-                            overlay={overlay}
-                            imageUrls={imageUrls}
-                            selected={overlay.id === selectedId}
-                        />
-                    ))}
+                    {overlays.map((overlay) => {
+                        const bounds = getOverlayBounds(overlay);
+                        const gap = 5 / zoom;
+                        return (
+                            <g
+                                key={overlay.id}
+                                data-overlay={overlay.id}
+                                role="group"
+                                tabIndex={tool === 'select' ? 0 : -1}
+                                aria-label={overlayLabel(overlay)}
+                                className="group/item outline-none"
+                                onFocus={() => { if (overlay.id !== selectedId) onSelect(overlay.id); }}
+                                onKeyDown={(event) => handleKeyDown(event, overlay)}
+                            >
+                                <OverlayShape
+                                    overlay={overlay}
+                                    imageUrls={imageUrls}
+                                    selected={overlay.id === selectedId}
+                                />
+                                {/* Not every browser draws an outline inside a drawing, and in the dark theme it would be pale on white paper. */}
+                                <rect
+                                    className="hidden group-focus-visible/item:block"
+                                    x={bounds.x - gap}
+                                    y={bounds.y - gap}
+                                    width={bounds.width + (gap * 2)}
+                                    height={bounds.height + (gap * 2)}
+                                    fill="none"
+                                    stroke="#1f49ff"
+                                    strokeWidth={3 / zoom}
+                                    pointerEvents="none"
+                                />
+                            </g>
+                        );
+                    })}
 
                     {selected && selectedBounds && selected.kind !== 'ink' && (
                         <g>
@@ -463,29 +415,40 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                                 strokeDasharray={`${4 / zoom} ${3 / zoom}`}
                                 pointerEvents="none"
                             />
-                            {handles.map((handle) => {
-                                const x = handle.includes('w')
-                                    ? selectedBounds.x
-                                    : handle.includes('e')
-                                        ? selectedBounds.x + selectedBounds.width
-                                        : selectedBounds.x + selectedBounds.width / 2;
-                                const y = handle.includes('n')
-                                    ? selectedBounds.y
-                                    : handle.includes('s')
-                                        ? selectedBounds.y + selectedBounds.height
-                                        : selectedBounds.y + selectedBounds.height / 2;
+                            {/* The other tools draw where a handle would be. */}
+                            {tool === 'select' && handles.map((handle) => {
+                                const x = line
+                                    ? (handle === 'nw' ? line.x1 : line.x2)
+                                    : handle.includes('w')
+                                        ? selectedBounds.x - handleGap
+                                        : handle.includes('e')
+                                            ? selectedBounds.x + selectedBounds.width + handleGap
+                                            : selectedBounds.x + selectedBounds.width / 2;
+                                const y = line
+                                    ? (handle === 'nw' ? line.y1 : line.y2)
+                                    : handle.includes('n')
+                                        ? selectedBounds.y - handleGap
+                                        : handle.includes('s')
+                                            ? selectedBounds.y + selectedBounds.height + handleGap
+                                            : selectedBounds.y + selectedBounds.height / 2;
                                 return (
-                                    <rect
-                                        key={handle}
-                                        data-handle={handle}
-                                        x={x - handleSize / 2}
-                                        y={y - handleSize / 2}
-                                        width={handleSize}
-                                        height={handleSize}
-                                        fill="#fff"
-                                        stroke="#1f49ff"
-                                        style={{ cursor: `${handle}-resize` }}
-                                    />
+                                    <g key={handle}>
+                                        <rect
+                                            data-handle={handle}
+                                            {...(line ? { x: x - handleReach, y: y - handleReach, width: handleReach * 2, height: handleReach * 2 } : handleArea(selectedBounds, handle, handleReach))}
+                                            fill="transparent"
+                                            style={{ cursor: line ? 'crosshair' : `${handle}-resize` }}
+                                        />
+                                        <rect
+                                            x={x - handleSize / 2}
+                                            y={y - handleSize / 2}
+                                            width={handleSize}
+                                            height={handleSize}
+                                            fill="#fff"
+                                            stroke="#1f49ff"
+                                            pointerEvents="none"
+                                        />
+                                    </g>
                                 );
                             })}
                         </g>
@@ -494,12 +457,13 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
 
                 {editingTextId && selected?.kind === 'text' && selected.id === editingTextId && (
                     <textarea
-                        aria-label="Text" className="absolute resize-none border-2 border-[#1f49ff] bg-white/90 p-1 text-black outline-none"
+                        aria-label="Text" className="absolute resize-none bg-white/90 text-black outline-2 outline-offset-0 outline-[#1f49ff]"
                         style={{
                             left: selected.x * zoom,
                             top: selected.y * zoom,
                             width: selected.width * zoom,
                             height: selected.height * zoom,
+                            padding: 0,
                             fontSize: selected.fontSize * zoom,
                             color: selected.color,
                             fontFamily: 'PDFSuite Notes, sans-serif',
@@ -510,7 +474,9 @@ const EditCanvas: React.FC<EditCanvasProps> = ({
                         value={selected.content}
                         autoFocus
                         onFocus={(event) => { if (selected.content === 'Text') event.target.select(); }}
-                        onChange={(event) => onLiveUpdate(selected.id, { ...selected, content: event.target.value })}
+                        onChange={(event) => onWrite(selected.id, event.target.value)}
+                        // Taking the focus away closes the box.
+                        onKeyDown={(event) => { if (event.key === 'Escape') focusItem(selected.id, true); }}
                         onBlur={() => onEditingText(null)}
                     />
                 )}

@@ -19,6 +19,8 @@ export interface ToolFile {
     rotation: number;
     password: string;
     problem?: string;
+    /** Pages may still be saved from it. Not set in Repair PDF, which does just that. */
+    mayRepair?: boolean;
 }
 
 export interface FileActions {
@@ -29,7 +31,10 @@ export interface FileActions {
     sort: () => void;
     clear: () => void;
     open: () => void;
-    unlock: (id: string, password: string) => Promise<boolean>;
+    /** Gives what went wrong, or null when the file is open. */
+    unlock: (id: string, password: string) => Promise<string | null>;
+    /** False when it did not work. The card then says why. */
+    repair: (id: string) => Promise<boolean>;
     setPassword: (id: string, password: string) => void;
 }
 

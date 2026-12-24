@@ -1,19 +1,23 @@
 import { languageName } from '@/constants/languages';
 
+import { isConnectionProblem } from './connection';
 import { guessLanguage } from './guessLanguage';
+import { looksLikePdf } from './looksLikePdf';
 import { hasLimits, openPdfjs } from './pdfjs';
-import { kindOf, type FileFacts } from './suggestTools';
+import { unreadFacts, type FileFacts } from './suggestTools';
 
 /** Pages that are looked at. Enough to tell a scan from a text, and fast for long files. */
 const SAMPLE = 3;
 
-const readPdf = async (file: File): Promise<Omit<FileFacts, 'kind' | 'size'>> => {
-    const nothing = { pages: null, hasText: true, fields: 0, language: null };
+const readPdf = async (file: File): Promise<FileFacts> => {
+    const unread = unreadFacts(file);
     let doc: Awaited<ReturnType<typeof openPdfjs>>;
     try {
         doc = await openPdfjs(file);
     } catch (error) {
-        return { ...nothing, state: error instanceof Error && error.name === 'PasswordException' ? 'locked' : 'broken' };
+        // The file is not to blame when the reader did not arrive.
+        if (isConnectionProblem(error)) return unread;
+        return { ...unread, state: error instanceof Error && error.name === 'PasswordException' ? 'locked' : 'broken' };
     }
     try {
         let text = '';
@@ -24,6 +28,7 @@ const readPdf = async (file: File): Promise<Omit<FileFacts, 'kind' | 'size'>> =>
         const fields = Object.values(await doc.getFieldObjects().catch(() => null) ?? {}).filter(([first]) => first && (first as { type?: string }).type !== 'button').length;
         const language = guessLanguage(text);
         return {
+            ...unread,
             state: await hasLimits(doc) ? 'limited' : 'fine',
             pages: doc.numPages,
             hasText: text.replace(/\s/g, '').length > 20,
@@ -31,15 +36,16 @@ const readPdf = async (file: File): Promise<Omit<FileFacts, 'kind' | 'size'>> =>
             language: language && language !== 'en' ? languageName(language) : null,
         };
     } catch {
-        return { ...nothing, state: 'broken' };
+        return { ...unread, state: 'broken' };
     } finally {
         await doc.destroy();
     }
 };
 
 export const readFacts = async (file: File): Promise<FileFacts> => {
-    const kind = kindOf(file);
-    const base = { kind, size: file.size };
-    if (file.size === 0) return { ...base, state: 'broken', pages: null, hasText: false, fields: 0, language: null };
-    return kind === 'pdf' ? { ...base, ...await readPdf(file) } : { ...base, state: 'fine', pages: null, hasText: true, fields: 0, language: null };
+    const unread = unreadFacts(file);
+    if (unread.kind !== 'pdf') return { ...unread, state: file.size === 0 ? 'broken' : 'fine' };
+    const facts = await readPdf(file);
+    // No tool can save anything from a file that only has the name of a PDF.
+    return facts.state === 'broken' && !(await looksLikePdf(file).catch(() => true)) ? { ...facts, kind: 'other' } : facts;
 };

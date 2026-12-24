@@ -61,6 +61,20 @@ describe('rotate', () => {
         const pages = (await PDFDocument.load(only(outputs))).getPages();
         expect(pages.map((page) => page.getRotation().angle)).toEqual([270, 90]);
     });
+
+    it('keeps the turns made by hand, and turns the other pages by the settings', async () => {
+        const source = await makePdf(['1', '2', '3', '4']);
+        const anglesOf = async (options: Partial<rotate.RotateOptions>) => {
+            const { outputs } = await rotate.run([asFile(source)], { ...rotate.DEFAULT_ROTATE_OPTIONS, pages: { 0: { 1: 270, 2: 0 } }, ...options }, quiet);
+            return (await PDFDocument.load(only(outputs))).getPages().map((page) => page.getRotation().angle);
+        };
+        expect(await anglesOf({})).toEqual([90, 270, 0, 90]);
+        expect(await anglesOf({ angle: 180 })).toEqual([180, 270, 0, 180]);
+        // All pages are upright, so only the turn by hand is left.
+        expect(await anglesOf({ which: 'landscape' })).toEqual([0, 270, 0, 0]);
+        // A page that is taken out of the range is not turned at all.
+        expect(await anglesOf({ which: 'range', ranges: '1, 3-4' })).toEqual([90, 0, 0, 90]);
+    });
 });
 
 describe('crop', () => {

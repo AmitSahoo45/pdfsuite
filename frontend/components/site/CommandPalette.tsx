@@ -2,17 +2,15 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 
 import ToolGlyph from '@/components/glyphs/ToolGlyph';
 import { getToolGroup, toolPath } from '@/constants/tools';
 import { searchTools } from '@/lib/toolSearch';
+import { cn } from '@/lib/utils';
+import { tintWhite } from '@/lib/whiteStock';
 
 import { onOpenToolFinder } from './commandPaletteStore';
-
-const isTypingTarget = (target: EventTarget | null): boolean =>
-    target instanceof HTMLElement
-    && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 const CommandPalette = () => {
     const router = useRouter();
@@ -40,11 +38,7 @@ const CommandPalette = () => {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            const commandK = event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.altKey;
-            const slash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !isTypingTarget(event.target);
-            if (!commandK && !slash) return;
-            // The home page has its own search box that also listens for "/".
-            if (event.defaultPrevented) return;
+            if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented) return;
             event.preventDefault();
             open();
         };
@@ -89,7 +83,7 @@ const CommandPalette = () => {
             onClick={(event) => {
                 if (event.target === event.currentTarget) close();
             }}
-            className="m-0 mx-auto mt-[12vh] w-[min(40rem,calc(100vw-1.5rem))] overflow-hidden rounded-lg bg-sheet p-0 text-ink backdrop:bg-[#001489]/45 dark:backdrop:bg-black/60"
+            className="m-0 mx-auto mt-[12vh] w-[min(40rem,calc(100vw-1.5rem))] overflow-hidden rounded-lg bg-sheet p-0 text-ink forced-colors:border backdrop:bg-[#001489]/45 dark:backdrop:bg-black/60"
         >
             <div className="flex items-center gap-3 px-4">
                 <Search className="size-5 shrink-0 text-ink-faint" aria-hidden="true" />
@@ -112,8 +106,8 @@ const CommandPalette = () => {
                     onKeyDown={onKeyDown}
                     className="h-14 w-full bg-transparent text-lg outline-none placeholder:text-ink-faint"
                 />
-                <button type="button" onClick={close} className="shrink-0 rounded-sm px-2 py-1 text-sm text-ink-soft hover:bg-well">
-                    Esc
+                <button type="button" onClick={close} aria-label="Close" className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-ink-soft hover:bg-well hover:text-ink">
+                    <X className="size-5" aria-hidden="true" />
                 </button>
             </div>
 
@@ -128,12 +122,12 @@ const CommandPalette = () => {
                         data-play={index === active}
                         onMouseMove={() => setActive(index)}
                         onClick={() => go(index)}
-                        className={`glyph-host flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 ${index === active ? 'bg-band' : ''}`}
+                        className={cn('glyph-host flex cursor-pointer items-center gap-3 rounded-md px-3 py-2', index === active && 'bg-band', tintWhite(getToolGroup(tool.id).stock))}
                     >
                         <ToolGlyph id={tool.id} className="h-10 w-12 shrink-0" />
                         <span className="min-w-0">
                             <span className={`block font-semibold ${index === active ? 'text-band-title' : ''}`}>{tool.name}</span>
-                            <span className="block truncate text-sm text-ink-soft">{tool.short}</span>
+                            <span className="block text-sm text-ink-soft sm:truncate">{tool.short}</span>
                         </span>
                     </li>
                 ))}

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { ChevronDown, Menu, Search, X } from 'lucide-react';
 
 import { openToolFinder } from './commandPaletteStore';
@@ -24,9 +24,24 @@ const Header = () => {
     const pathname = usePathname();
     const [menuOpen, setMenuOpen] = useState(false);
     const headerRef = useRef<HTMLElement>(null);
-    const menuButtonRef = useRef<HTMLButtonElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    /** The button that opened the menu, which is another one on small screens. */
+    const openerRef = useRef<HTMLButtonElement>(null);
+    const byKeyboard = useRef(false);
 
     useEffect(() => setMenuOpen(false), [pathname]);
+
+    const toggleMenu = (event: MouseEvent<HTMLButtonElement>) => {
+        openerRef.current = event.currentTarget;
+        // A click that comes from a key has no count.
+        byKeyboard.current = event.detail === 0;
+        setMenuOpen((open) => !open);
+    };
+
+    // The menu stands behind all other links of the header, so the Tab key would take long to get there.
+    useEffect(() => {
+        if (menuOpen && byKeyboard.current) menuRef.current?.querySelector('a')?.focus();
+    }, [menuOpen]);
 
     useEffect(() => {
         if (!menuOpen) return;
@@ -34,7 +49,7 @@ const Header = () => {
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
             setMenuOpen(false);
-            menuButtonRef.current?.focus();
+            openerRef.current?.focus();
         };
         const onPointerDown = (event: PointerEvent) => {
             if (!headerRef.current?.contains(event.target as Node)) setMenuOpen(false);
@@ -49,7 +64,12 @@ const Header = () => {
     }, [menuOpen]);
 
     return (
-        <header ref={headerRef} className="sticky top-0 z-40 bg-desk">
+        <header
+            ref={headerRef}
+            // A click on an empty part of the menu also takes the focus away, but gives it to nothing.
+            onBlur={(event) => { if (menuOpen && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false); }}
+            className="sticky top-0 z-40 bg-desk"
+        >
             <a
                 href="#main"
                 className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-md focus:bg-action focus:px-4 focus:py-2 focus:text-on-action"
@@ -63,11 +83,10 @@ const Header = () => {
                 </Link>
 
                 <button
-                    ref={menuButtonRef}
                     type="button"
                     aria-expanded={menuOpen}
                     aria-controls="tools-menu"
-                    onClick={() => setMenuOpen((open) => !open)}
+                    onClick={toggleMenu}
                     className="hidden h-10 items-center gap-1.5 rounded-md px-3 font-semibold hover:bg-rule/60 md:inline-flex"
                 >
                     All tools
@@ -96,7 +115,7 @@ const Header = () => {
                     >
                         <Search className="size-4" aria-hidden="true" />
                         Find a tool
-                        <kbd className="ml-4 font-sans text-sm text-ink-faint">Ctrl K</kbd>
+                        <kbd className="ml-4 font-sans text-sm text-ink-faint pointer-coarse:hidden">Ctrl K</kbd>
                     </button>
                     <button type="button" onClick={openToolFinder} className={`${iconButton} sm:hidden`}>
                         <Search className="size-5" aria-hidden="true" />
@@ -107,7 +126,7 @@ const Header = () => {
                         type="button"
                         aria-expanded={menuOpen}
                         aria-controls="tools-menu"
-                        onClick={() => setMenuOpen((open) => !open)}
+                        onClick={toggleMenu}
                         className={`${iconButton} md:hidden`}
                     >
                         {menuOpen ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-5" aria-hidden="true" />}
@@ -117,9 +136,10 @@ const Header = () => {
             </nav>
 
             <div
+                ref={menuRef}
                 id="tools-menu"
                 hidden={!menuOpen}
-                className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-sheet"
+                className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain bg-sheet forced-colors:border-b"
             >
                 <div className="mx-auto max-w-[92rem] px-4 py-7 sm:px-6 lg:px-10">
                     {/* The footer links to every tool as well, so a closed menu costs nothing. */}

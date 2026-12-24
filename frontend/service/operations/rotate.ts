@@ -16,16 +16,17 @@ export const run: Operation<RotateOptions> = (files, options, context) =>
         const turn = (page: number, angle: number) =>
             pages[page].setRotation(degrees((pageRotation(pages[page]) + angle + 360) % 360));
 
-        if (options.pages) {
-            for (const [page, angle] of Object.entries(options.pages[index] ?? {})) turn(Number(page), angle);
-        } else {
-            for (const page of pagesFromRange(options.which === 'range' ? options.ranges : '', pages.length)) {
-                const box = visibleBox(pages[page]);
-                const wide = (box.width > box.height) !== (pageRotation(pages[page]) % 180 !== 0);
-                if (options.which === 'portrait' && wide) continue;
-                if (options.which === 'landscape' && !wide) continue;
-                turn(page, options.angle);
+        const byHand = options.pages?.[index] ?? {};
+        for (const page of pagesFromRange(options.which === 'range' ? options.ranges : '', pages.length)) {
+            if (byHand[page] !== undefined) {
+                turn(page, byHand[page]);
+                continue;
             }
+            const box = visibleBox(pages[page]);
+            const wide = (box.width > box.height) !== (pageRotation(pages[page]) % 180 !== 0);
+            if (options.which === 'portrait' && wide) continue;
+            if (options.which === 'landscape' && !wide) continue;
+            turn(page, options.angle);
         }
         return pdfOutput(file.name, 'rotated', await savePdf(doc));
     });

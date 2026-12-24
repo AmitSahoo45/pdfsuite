@@ -3,7 +3,7 @@
 import { Search } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import ToolGlyph from '@/components/glyphs/ToolGlyph';
 import { TOOLS, getToolGroup, getToolGroupById, toolPath } from '@/constants/tools';
@@ -46,20 +46,8 @@ const Group = ({ id }: { id: ToolGroupId }) => {
 const ToolWall = () => {
     const router = useRouter();
     const [query, setQuery] = useState('');
-    const input = useRef<HTMLInputElement>(null);
     const searching = query.trim() !== '';
     const results = useMemo(() => (searching ? searchTools(query) : []), [query, searching]);
-
-    useEffect(() => {
-        const onKeyDown = (event: KeyboardEvent) => {
-            const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName));
-            if (event.key !== '/' || typing || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
-            event.preventDefault();
-            input.current?.focus();
-        };
-        window.addEventListener('keydown', onKeyDown, true);
-        return () => window.removeEventListener('keydown', onKeyDown, true);
-    }, []);
 
     return (
         <div>
@@ -67,16 +55,15 @@ const ToolWall = () => {
                 role="search" className="mx-auto max-w-[92rem] px-4 pb-6 sm:px-6 lg:px-10"
                 onSubmit={(event) => { event.preventDefault(); if (results[0]) router.push(toolPath(results[0].id)); }}
             >
-                <label className="flex items-center gap-3 rounded-md bg-sheet px-4 focus-within:outline-3 focus-within:outline-ink">
+                <label className="flex items-center gap-3 rounded-md bg-sheet px-4 focus-within:outline-3 focus-within:outline-ink forced-colors:border-2">
                     <Search className="size-6 shrink-0 text-ink-faint" aria-hidden="true" />
                     <span className="sr-only">What do you need to do?</span>
                     <input
-                        ref={input} type="search" value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false} enterKeyHint="go"
+                        type="search" value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" spellCheck={false} enterKeyHint="go"
                         onKeyDown={(event) => { if (event.key === 'Escape') setQuery(''); }}
                         placeholder="What do you need to do?"
                         className="h-15 w-full min-w-0 bg-transparent text-lg outline-none placeholder:text-ink-faint sm:text-xl"
                     />
-                    <kbd className="hidden shrink-0 rounded-sm bg-well px-2 py-0.5 font-sans text-ink-soft sm:block" aria-hidden="true">/</kbd>
                 </label>
                 <p className="sr-only" role="status">{searching ? `${results.length} tools found` : ''}</p>
             </form>

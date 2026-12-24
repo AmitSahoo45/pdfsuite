@@ -67,24 +67,46 @@ const Side = ({ file, title, marks, active, target }: { file: ToolFile; title: s
 
 const LOOKS = { added: 'Added', removed: 'Removed', changed: 'Changed' } as const;
 
+/** Scrolls the list to its current row. `scrollIntoView` would move the page as well, away from the two files. */
+const showCurrent = (list: Element, frames = 4) => {
+    const row = list.querySelector('li:has(> [aria-current=true])')?.getBoundingClientRect();
+    if (!row) return;
+    const seen = list.getBoundingClientRect();
+    if (row.top < seen.top) list.scrollTop += row.top - seen.top;
+    else if (row.bottom > seen.bottom) list.scrollTop += row.bottom - seen.bottom;
+    // A row gets its real height only when it comes into view, which moves the others.
+    if (frames > 0) requestAnimationFrame(() => showCurrent(list, frames - 1));
+};
+
 const Details = ({ details, files }: { details: unknown; files: ToolFile[] }) => {
-    const { changes, visual } = details as CompareDetails;
+    const { changes, visual, comparedLook, pages } = details as CompareDetails;
+    const [common, most] = [Math.min(...pages), Math.max(...pages)];
+    // The side without these pages stays at its last one.
+    const extraAt = (side: 0 | 1) => ({ page: Math.min(common, pages[side] - 1), y: 0 });
     const entries = [
         ...changes.map((entry) => ({ id: `text-${entry.id}`, kind: LOOKS[entry.kind], before: entry.before, after: entry.after, beforeAt: { page: entry.beforePage, y: entry.beforeBoxes[0]?.y ?? 0 }, afterAt: { page: entry.afterPage, y: entry.afterBoxes[0]?.y ?? 0 } })),
         ...visual.map((entry) => ({ id: `look-${entry.page}`, kind: `Page ${entry.page + 1} looks different`, before: '', after: '', beforeAt: { page: entry.page, y: entry.boxes[0]?.y ?? 0 }, afterAt: { page: entry.page, y: entry.boxes[0]?.y ?? 0 } })),
+        ...(most > common ? [{ id: 'look-count', kind: `The ${pages[1] > pages[0] ? 'new' : 'old'} file has ${count(most - common, 'more page')}`, before: '', after: '', beforeAt: extraAt(0), afterAt: extraAt(1) }] : []),
     ];
     const [at, setAt] = useState(0);
     const [step, setStep] = useState(0);
     const list = useRef<HTMLOListElement>(null);
     const [targets, setTargets] = useState({ before: { page: 0, y: 0, step: 0 }, after: { page: 0, y: 0, step: 0 } });
-    if (entries.length === 0) return <section className="bg-ok-soft p-6 text-ok"><h2 className="type-title text-2xl">No differences were found</h2><p className="mt-1">The text{visual ? ' and the look of the pages' : ''} is the same in both files.</p></section>;
+    // After every step, and once more when the list comes into view: until then, its rows have no real height.
+    useEffect(() => {
+        if (!list.current) return;
+        const node = list.current;
+        const watcher = new IntersectionObserver(() => showCurrent(node));
+        watcher.observe(node);
+        return () => watcher.disconnect();
+    }, [step]);
+    if (entries.length === 0) return <section className="bg-ok-soft p-6 text-ok"><h2 className="type-title text-2xl">No differences were found</h2><p className="mt-1">{comparedLook ? 'The text and the look of the pages are the same in both files.' : 'The text is the same in both files. Pictures and layout were not compared.'}</p></section>;
 
     const goTo = (index: number) => {
         const next = (index + entries.length) % entries.length;
         setAt(next);
         setStep(step + 1);
         setTargets({ before: { ...entries[next].beforeAt, step }, after: { ...entries[next].afterAt, step } });
-        list.current?.children[next]?.scrollIntoView({ block: 'nearest' });
     };
     const marks = (side: 'before' | 'after'): Mark[] => [
         ...changes.flatMap((entry) => (side === 'before' ? entry.beforeBoxes : entry.afterBoxes).map((box) => ({ ...box, id: `text-${entry.id}`, look: side === 'before' ? 'bg-[#ffb3c1]' : 'bg-[#a5ecc4]' }))),
@@ -103,8 +125,9 @@ const Details = ({ details, files }: { details: unknown; files: ToolFile[] }) =>
             </div>
             <ol ref={list} className="mt-4 max-h-80 space-y-1 overflow-y-auto">
                 {entries.map((entry, index) => (
-                    <li key={entry.id} className="[contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
-                        <button type="button" onClick={() => goTo(index)} aria-current={index === at} className="block w-full rounded-md px-3 py-2 text-left hover:bg-well aria-[current=true]:bg-well aria-[current=true]:outline-2 aria-[current=true]:outline-action">
+                    <li key={entry.id} className={cn('rounded-md [contain-intrinsic-size:auto_4rem] [content-visibility:auto]', index === at && 'outline-2 -outline-offset-2 outline-action')}>
+                        {/* The row cuts off what stands outside of it, so the focus ring stands inside, within the frame of the current one. */}
+                        <button type="button" onClick={() => goTo(index)} aria-current={index === at} className="block w-full rounded-md px-3 py-2 text-left -outline-offset-3 hover:bg-well aria-[current=true]:bg-well aria-[current=true]:-outline-offset-7">
                             <span className="font-semibold">{entry.kind}</span>{!entry.id.startsWith('look') && <span className="text-ink-soft"> on page {(entry.after ? entry.afterAt.page : entry.beforeAt.page) + 1}</span>}
                             {entry.before && <del className="mt-0.5 line-clamp-2 break-words text-danger">{entry.before}</del>}
                             {entry.after && <ins className="mt-0.5 line-clamp-2 break-words text-ok no-underline">{entry.after}</ins>}

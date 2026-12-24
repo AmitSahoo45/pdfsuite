@@ -24,8 +24,12 @@ export interface Suggestion {
 }
 
 const LIMIT = 6;
+const MB = 1_048_576;
 /** Common limit of mail services. */
-const MAIL_LIMIT = 20 * 1_048_576;
+const MAIL_LIMIT = 20 * MB;
+const LARGE = 2 * MB;
+/** Below this a smaller copy is not worth the trouble. */
+const WORTH_SHRINKING = 300 * 1024;
 
 const EXTENSIONS: [FileKind, ToolId][] = [['pdf', 'merge'], ['image', 'jpg-to-pdf'], ['word', 'word-to-pdf'], ['excel', 'excel-to-pdf'], ['powerpoint', 'powerpoint-to-pdf'], ['html', 'html-to-pdf']];
 
@@ -36,6 +40,9 @@ export const kindOf = ({ name, type }: { name: string; type: string }): FileKind
     return found?.[0] ?? 'other';
 };
 
+/** What is known of a file without a look into it. */
+export const unreadFacts = (file: File): FileFacts => ({ kind: kindOf(file), size: file.size, state: 'fine', pages: null, hasText: true, fields: 0, language: null });
+
 const forOnePdf = ({ size, state, pages, hasText, fields, language }: FileFacts): Suggestion[] => {
     if (state === 'broken') return [{ id: 'repair', reason: 'It does not open, but pages can often be saved' }];
     if (state === 'locked') return [{ id: 'unlock', reason: 'It has a password. With it you can save a copy without one' }];
@@ -44,11 +51,12 @@ const forOnePdf = ({ size, state, pages, hasText, fields, language }: FileFacts)
         state === 'limited' && { id: 'unlock', reason: 'Printing, copying or editing is blocked in this file' },
         !hasText && { id: 'ocr', reason: 'Its pages are pictures, so nothing can be searched or copied yet' },
         fields > 0 && { id: 'forms', reason: `It has ${count(fields, 'field')} to fill in` },
-        size > 2 * 1_048_576 && { id: 'compress', reason: size > MAIL_LIMIT ? `${formatBytes(size)} is too large for most mail services` : `${formatBytes(size)} may shrink a lot` },
+        size > LARGE && { id: 'compress', reason: size > MAIL_LIMIT ? `${formatBytes(size)} is too large for most mail services` : `${formatBytes(size)} may shrink a lot` },
         hasText && language !== null && { id: 'translate', reason: `It is written in ${language}` },
         long && { id: 'organize', reason: `Move, turn or delete any of its ${pages} pages` },
         { id: 'edit', reason: 'Change text, or add notes and pictures' },
         { id: 'sign', reason: 'Draw, type or photograph your signature' },
+        size >= WORTH_SHRINKING && size <= LARGE && { id: 'compress', reason: `See if it gets smaller than ${formatBytes(size)}` },
         hasText && { id: 'pdf-to-word', reason: 'Get a document you can edit' },
         long && { id: 'split', reason: 'Take some of its pages out' },
         hasText && (pages ?? 0) > 4 && { id: 'summarize', reason: `The main points of ${pages} pages` },
@@ -82,7 +90,7 @@ const forKind = (kind: FileKind, files: FileFacts[]): Suggestion[] => {
     if (kind === 'pdf') return many ? forManyPdfs(files) : forOnePdf(files[0]);
     if (kind === 'image') return [
         { id: 'jpg-to-pdf', reason: many ? `Put ${files.length} pictures in one PDF` : 'Put the picture on a page' },
-        { id: 'scan-to-pdf', reason: 'For photos of paper: straightens, crops and cleans them' },
+        { id: 'scan-to-pdf', reason: 'Straightens, crops and cleans photos of paper' },
     ];
     if (kind === 'word') return [{ id: 'word-to-pdf', reason: 'Looks the same on every device' }];
     if (kind === 'excel') return [{ id: 'excel-to-pdf', reason: 'With all columns on the page' }];
@@ -91,11 +99,18 @@ const forKind = (kind: FileKind, files: FileFacts[]): Suggestion[] => {
     return [];
 };
 
+const NAMES: Record<FileKind, string> = { pdf: 'PDF', image: 'picture', word: 'Word file', excel: 'spreadsheet', powerpoint: 'presentation', html: 'HTML file', other: 'file' };
+
+/** Says which of several files a reason is about. */
+const naming = (kind: FileKind, amount: number, reason: string) => `For the ${NAMES[kind]}${amount > 1 ? 's' : ''}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;
+
 /** Tools that fit the files, with the reason. The first one fits best. */
 export const suggestTools = (files: FileFacts[]): Suggestion[] => {
     const kinds = new Map<FileKind, FileFacts[]>();
     files.forEach((file) => kinds.set(file.kind, [...(kinds.get(file.kind) ?? []), file]));
-    const lists = [...kinds].map(([kind, members]) => forKind(kind, members));
+    if (kinds.size === 1) return forKind(files[0].kind, files).slice(0, LIMIT);
+    const known = [...kinds].filter(([kind]) => kind !== 'other');
     // With several kinds of file, each kind gets its best tools.
-    return (lists.length === 1 ? lists[0] : lists.flatMap((list) => list.slice(0, 2))).slice(0, LIMIT);
+    const each = known.length > 1 ? 2 : LIMIT;
+    return known.flatMap(([kind, members]) => forKind(kind, members).slice(0, each).map(({ id, reason }) => ({ id, reason: naming(kind, members.length, reason) }))).slice(0, LIMIT);
 };

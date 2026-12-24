@@ -35,7 +35,11 @@ const Part = ({ from, to, origin, children }: { from?: Pose; to?: Pose; origin?:
 const SHEET = 'var(--glyph-sheet)';
 const INK = 'var(--glyph-ink)';
 const TINT = 'var(--glyph-tint)';
+/** For lines beside the sheet. In the dark theme the ink would not be seen there. */
+const LINE = 'var(--glyph-line)';
 const W = 2.6;
+/** For dark shapes beside the sheet. On the dark theme they would sink into a menu or a sheet without this rim. */
+const RIM = 'dark:stroke-(--glyph-line)';
 
 const Sheet = ({ x, y, w = 42, h = 54, fold = 11, fill = SHEET }: { x: number; y: number; w?: number; h?: number; fold?: number; fill?: string }) => (
     <g>
@@ -59,6 +63,14 @@ const Lines = ({ x, y, lengths, gap = 8, color = INK }: { x: number; y: number; 
     </g>
 );
 
+/** A line that runs over the edge of the sheet. In the dark theme a light one lies under it, so it shows on both sides. */
+const EdgeLine = ({ d, width = W }: { d: string; width?: number }) => (
+    <g fill="none" strokeLinecap="round">
+        <path d={d} stroke={LINE} strokeWidth={width + 4.4} className="hidden dark:inline" />
+        <path d={d} stroke={INK} strokeWidth={width} />
+    </g>
+);
+
 const Letter = ({ x, y, children, size = 22, color = SHEET }: { x: number; y: number; children: string; size?: number; color?: string }) => (
     <text
         x={x}
@@ -74,7 +86,7 @@ const Letter = ({ x, y, children, size = 22, color = SHEET }: { x: number; y: nu
 
 const Block = ({ x, y, letter, w = 36, h = 42 }: { x: number; y: number; letter: string; w?: number; h?: number }) => (
     <g>
-        <rect x={x} y={y} width={w} height={h} rx={3} fill={INK} stroke={INK} strokeWidth={W} />
+        <rect x={x} y={y} width={w} height={h} rx={3} fill={INK} stroke={INK} strokeWidth={W} className={RIM} />
         <Letter x={x + (w / 2)} y={y + (h / 2) + 8}>{letter}</Letter>
     </g>
 );
@@ -116,15 +128,9 @@ const Padlock = ({ x, y, closing }: { x: number; y: number; closing: boolean }) 
     return (
         <g>
             <Part from={from} to={to} origin="100% 100%">
-                <path
-                    d={`M${x + 6} ${y + 15}v-7a7 7 0 0 1 14 0v7`}
-                    fill="none"
-                    stroke={INK}
-                    strokeWidth={3.6}
-                    strokeLinecap="round"
-                />
+                <EdgeLine d={`M${x + 6} ${y + 15}v-7a7 7 0 0 1 14 0v7`} width={3.6} />
             </Part>
-            <rect x={x} y={y + 14} width={26} height={21} rx={3} fill={INK} />
+            <rect x={x} y={y + 14} width={26} height={21} rx={3} fill={INK} strokeWidth={W} className={RIM} />
             <circle cx={x + 13} cy={y + 23} r={2.8} fill={SHEET} />
             <path d={`M${x + 13} ${y + 24}v5`} stroke={SHEET} strokeWidth={2.4} strokeLinecap="round" />
         </g>
@@ -151,7 +157,7 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
                 <path d="M65 14v11h11z" fill={INK} stroke={INK} strokeWidth={W} strokeLinejoin="round" />
                 <Lines x={42} y={33} lengths={[26]} />
             </Part>
-            <path d="M22 46h68" stroke={INK} strokeWidth={W} strokeDasharray="1 6.5" strokeLinecap="round" />
+            <path d="M22 46h68" stroke={LINE} strokeWidth={W} strokeDasharray="1 6.5" strokeLinecap="round" />
             <Part from={{ y: 1 }} to={{ x: 9, y: 4, r: 5 }}>
                 <path d="M34 51h42v24h-42z" fill={SHEET} stroke={INK} strokeWidth={W} strokeLinejoin="round" />
                 <Lines x={42} y={60} lengths={[26, 15]} />
@@ -178,8 +184,8 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
                 <Sheet x={35} y={17} />
                 <Lines x={43} y={37} lengths={[26, 26, 26, 16]} />
             </Part>
-            <path d="M89 57a35 35 0 0 1 -14 18" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" />
-            <path d="M85 57l5 -3l2 6" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M89 57a35 35 0 0 1 -14 18" fill="none" stroke={LINE} strokeWidth={W} strokeLinecap="round" />
+            <path d="M85 57l5 -3l2 6" fill="none" stroke={LINE} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
         </>
     ),
     crop: (
@@ -190,10 +196,10 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
             </Part>
             <Lines x={46} y={40} lengths={[20, 20, 12]} />
             <Part from={{ x: 0, y: 0 }} to={{ x: 3, y: 3 }}>
-                <path d="M41 21v10h-20" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" transform="translate(0 0)" />
+                <EdgeLine d="M41 21v10h-20" />
             </Part>
             <Part from={{ x: 0, y: 0 }} to={{ x: -3, y: -3 }}>
-                <path d="M71 75v-10h20" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" />
+                <EdgeLine d="M71 75v-10h20" />
             </Part>
         </>
     ),
@@ -218,12 +224,12 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
                 <Lines x={43} y={37} lengths={[26, 26, 26, 16]} />
             </Part>
             <Part from={{ y: 0 }} to={{ y: 8 }}>
-                <path d="M96 12v14m-6 -6l6 6l6 -6" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M16 12v14m-6 -6l6 6l6 -6" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M96 12v14m-6 -6l6 6l6 -6" fill="none" stroke={LINE} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M16 12v14m-6 -6l6 6l6 -6" fill="none" stroke={LINE} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
             </Part>
             <Part from={{ y: 0 }} to={{ y: -8 }}>
-                <path d="M96 76v-14m-6 6l6 -6l6 6" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M16 76v-14m-6 6l6 -6l6 6" fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M96 76v-14m-6 6l6 -6l6 6" fill="none" stroke={LINE} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M16 76v-14m-6 6l6 -6l6 6" fill="none" stroke={LINE} strokeWidth={W} strokeLinecap="round" strokeLinejoin="round" />
             </Part>
         </>
     ),
@@ -248,7 +254,7 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
             </Part>
             <Letter x={56} y={50} size={20} color={INK}>Aa</Letter>
             <Lines x={41} y={63} lengths={[30]} />
-            <g fill="none" stroke={INK} strokeWidth={W} strokeLinecap="round">
+            <g fill="none" stroke={LINE} strokeWidth={W} strokeLinecap="round">
                 <path d="M22 36v-7h7M90 36v-7h-7M22 50v7h7M90 50v7h-7" />
             </g>
         </>
@@ -291,7 +297,7 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
                 <Sheet x={35} y={10} />
                 <Letter x={54} y={42} size={20} color={INK}>A</Letter>
             </Part>
-            <path d="M20 46h72v28a3 3 0 0 1 -3 3h-66a3 3 0 0 1 -3 -3z" fill={INK} stroke={INK} strokeWidth={W} strokeLinejoin="round" />
+            <path d="M20 46h72v28a3 3 0 0 1 -3 3h-66a3 3 0 0 1 -3 -3z" fill={INK} stroke={INK} strokeWidth={W} strokeLinejoin="round" className={RIM} />
             <path d="M46 58h20" stroke={SHEET} strokeWidth={3.6} strokeLinecap="round" />
         </>
     ),
@@ -310,11 +316,11 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
         <>
             <Sheet x={36} y={18} w={40} h={52} />
             <Lines x={44} y={37} lengths={[24, 24, 24, 14]} />
-            <g fill="none" stroke={INK} strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round">
+            <g fill="none" stroke={LINE} strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20 22v-12h13M92 22v-12h-13M20 66v12h13M92 66v12h-13" />
             </g>
             <Part from={{ y: -20 }} to={{ y: 24 }}>
-                <path d="M26 42h60" stroke={INK} strokeWidth={3.4} strokeLinecap="round" />
+                <EdgeLine d="M26 42h60" width={3.4} />
             </Part>
         </>
     ),
@@ -366,7 +372,7 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
             <Sheet x={33} y={13} w={46} h={60} />
             <Lines x={41} y={33} lengths={[30, 30, 30, 30, 18]} />
             <Part from={{ r: -24, s: 1.12, o: 0.94 }} to={{ r: -24, s: 0.96 }}>
-                <rect x={20} y={35} width={72} height={19} rx={2} fill={INK} />
+                <rect x={20} y={35} width={72} height={19} rx={2} fill={INK} strokeWidth={W} className={RIM} />
                 <Letter x={56} y={50} size={15}>DRAFT</Letter>
             </Part>
         </>
@@ -396,7 +402,7 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
                 <Lines x={20} y={28} lengths={[26, 26, 20, 26, 26, 18]} />
             </Part>
             <Part from={{ x: 0, s: 0.94 }} to={{ x: 0, s: 1.06 }}>
-                <rect x={62} y={26} width={40} height={36} rx={3} fill={INK} />
+                <rect x={62} y={26} width={40} height={36} rx={3} fill={INK} strokeWidth={W} className={RIM} />
                 <g fill={SHEET}>
                     <circle cx={70} cy={35} r={2.2} /><circle cx={70} cy={44} r={2.2} /><circle cx={70} cy={53} r={2.2} />
                 </g>
@@ -411,14 +417,14 @@ const DRAWINGS: Record<ToolId | 'workflows', ReactNode> = {
                 <Letter x={37} y={48} size={26} color={INK}>A</Letter>
             </Part>
             <Part from={{ x: 0, y: 0 }} to={{ x: -34, y: -8 }}>
-                <rect x={52} y={28} width={42} height={46} rx={3} fill={INK} />
+                <rect x={52} y={28} width={42} height={46} rx={3} fill={INK} strokeWidth={W} className={RIM} />
                 <text x={73} y={60} fill={SHEET} fontSize={27} fontWeight={700} textAnchor="middle" style={{ fontFamily: "'Noto Sans Devanagari', 'Nirmala UI', 'Kohinoor Devanagari', sans-serif" }}>अ</text>
             </Part>
         </>
     ),
     workflows: (
         <>
-            <path d="M24 44h64" stroke={INK} strokeWidth={W} strokeDasharray="1 6.5" strokeLinecap="round" />
+            <path d="M24 44h64" stroke={LINE} strokeWidth={W} strokeDasharray="1 6.5" strokeLinecap="round" />
             <Sheet x={7} y={27} w={26} h={34} fold={8} />
             <Sheet x={43} y={27} w={26} h={34} fold={8} />
             <Sheet x={79} y={27} w={26} h={34} fold={8} />

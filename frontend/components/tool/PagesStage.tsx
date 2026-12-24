@@ -1,10 +1,12 @@
 'use client';
 
 import { Check, RotateCw } from 'lucide-react';
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import Button from '@/components/ui/button';
 import { usePageSizes, usePdfDocument, type PageSize } from '@/hook/usePdfDocument';
+import { announce } from '@/lib/announce';
+import { focusWhenLost } from '@/lib/focusWhenLost';
 import { count } from '@/lib/format';
 import { pagesToRanges, rangesToPages } from '@/lib/pageRanges';
 import { cn } from '@/lib/utils';
@@ -20,15 +22,25 @@ interface PagePickerProps {
     onRanges: (ranges: string) => void;
     turnOf?: (page: number) => number;
     onTurn?: (page: number) => void;
-    /** Drawn over a page: gets its number, its size in points and its place among the chosen pages. */
+    /** Drawn over a page: gets its number, its size in its own unit and its place among the chosen pages. */
     overlay?: (page: number, size: PageSize, order: number) => ReactNode;
 }
+
+// `content-visibility` cuts off what stands outside a card, also the focus ring of its page, so the card draws that ring.
+const RING = 'rounded-sm has-[>[aria-pressed]:focus-visible]:outline-3 has-[>[aria-pressed]:focus-visible]:outline-offset-2 has-[>[aria-pressed]:focus-visible]:outline-(--band-title)';
 
 /** All pages of one PDF. A click takes a page in or out; Shift takes a row of pages. */
 export const PagePicker = ({ file, ranges, whenEmpty, onRanges, turnOf, onTurn, overlay }: PagePickerProps) => {
     const { doc, failed } = usePdfDocument(file.blob);
-    const sizes = usePageSizes(overlay ? doc : null);
+    const sizes = usePageSizes(overlay ? doc : null, true);
     const last = useRef(0);
+    const allButton = useRef<HTMLButtonElement>(null);
+    // The pages replace the file cards when one file is left or a password was typed, and the pressed button goes with the cards.
+    // A frame later, because after a run the screen around the pages chooses first.
+    useEffect(() => {
+        const frame = requestAnimationFrame(() => focusWhenLost(allButton.current));
+        return () => cancelAnimationFrame(frame);
+    }, []);
     const total = doc?.numPages ?? file.pages ?? 0;
     const chosen = rangesToPages(ranges, total, whenEmpty) ?? new Set<number>();
 
@@ -50,8 +62,8 @@ export const PagePicker = ({ file, ranges, whenEmpty, onRanges, turnOf, onTurn, 
     return (
         <div>
             <div className="mb-4 flex flex-wrap items-center gap-2 text-on-band">
-                <p className="mr-auto min-w-0 break-words font-semibold" aria-live="polite">{file.name}: {chosen.size} of {count(total, 'page')} chosen</p>
-                <Button look="quiet" size="sm" className="text-on-band" onClick={() => onRanges(whenEmpty === 'all' ? '' : pagesToRanges(Array.from({ length: total }, (_, index) => index)))}>All</Button>
+                <p className="mr-auto min-w-0 font-semibold" aria-live="polite">{chosen.size} of {count(total, 'page')} chosen</p>
+                <Button ref={allButton} look="quiet" size="sm" className="text-on-band" onClick={() => onRanges(whenEmpty === 'all' ? '' : pagesToRanges(Array.from({ length: total }, (_, index) => index)))}>All</Button>
                 <Button look="quiet" size="sm" className="text-on-band" onClick={() => save(new Set(Array.from({ length: total }, (_, index) => index).filter((index) => index % 2 === 0)))}>Odd</Button>
                 {total > 1 && <Button look="quiet" size="sm" className="text-on-band" onClick={() => save(new Set(Array.from({ length: total }, (_, index) => index).filter((index) => index % 2 === 1)))}>Even</Button>}
                 {whenEmpty === 'none' && <Button look="quiet" size="sm" className="text-on-band" onClick={() => onRanges('')}>None</Button>}
@@ -61,7 +73,7 @@ export const PagePicker = ({ file, ranges, whenEmpty, onRanges, turnOf, onTurn, 
                     const on = chosen.has(page);
                     const turn = turnOf?.(page) ?? 0;
                     return (
-                        <li key={page} className={cn('relative [content-visibility:auto]', overlay ? '[contain-intrinsic-size:auto_24rem]' : '[contain-intrinsic-size:auto_11rem] sm:[contain-intrinsic-size:auto_13rem]')}>
+                        <li key={page} className={cn('relative [content-visibility:auto]', RING, overlay ? '[contain-intrinsic-size:auto_24rem]' : '[contain-intrinsic-size:auto_11rem] sm:[contain-intrinsic-size:auto_13rem]')}>
                             <button
                                 type="button" aria-pressed={on} aria-label={`Page ${page + 1}`} onClick={(event) => toggle(page, event.shiftKey)}
                                 className={cn('flex w-full items-center justify-center overflow-hidden rounded-sm bg-sheet p-2', !overlay && 'h-44 sm:h-52', !on && 'opacity-45 hover:opacity-80')}
@@ -80,7 +92,7 @@ export const PagePicker = ({ file, ranges, whenEmpty, onRanges, turnOf, onTurn, 
                                 {on && <Check className="size-3.5" strokeWidth={3} />}{page + 1}
                             </span>
                             {onTurn && (
-                                <button type="button" onClick={() => onTurn(page)} aria-label={`Turn page ${page + 1}`} title="Turn" className="absolute right-1.5 top-1.5 flex size-9 items-center justify-center rounded-md bg-sheet text-ink hover:bg-rule">
+                                <button type="button" onClick={() => { onTurn(page); announce(`Page ${page + 1} turned.`); }} aria-label={`Turn page ${page + 1}`} title="Turn" className="absolute bottom-1.5 right-1.5 flex size-9 items-center justify-center rounded-md bg-sheet text-ink hover:bg-rule pointer-coarse:size-11">
                                     <RotateCw className="size-4.5" aria-hidden="true" />
                                 </button>
                             )}

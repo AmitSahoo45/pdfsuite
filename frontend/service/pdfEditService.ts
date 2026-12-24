@@ -1,5 +1,6 @@
 import {
     LineCapStyle,
+    LineJoinStyle,
     PDFArray,
     PDFHexString,
     PDFNumber,
@@ -8,14 +9,22 @@ import {
     beginText,
     degrees,
     endText,
+    lineTo,
+    moveTo,
     popGraphicsState,
     pushGraphicsState,
     rgb,
     rotateAndSkewTextRadiansAndTranslate,
+    setDashPattern,
     setFillingColor,
     setFontAndSize,
     setGraphicsState,
+    setLineCap,
+    setLineJoin,
+    setLineWidth,
+    setStrokingColor,
     setTextRise,
+    stroke,
     toRadians,
     type Color,
     type PDFDocument,
@@ -49,7 +58,10 @@ import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 import type { ToolProcessingProgress } from '@/types/toolProcessing';
 import type {
+    ArrowOverlay,
     EditImageBytes,
+    InkOverlay,
+    LineOverlay,
     OverlayObject,
     PageLayout,
     TextOverlay,
@@ -359,6 +371,37 @@ const drawTextOverlay = (
     });
 };
 
+/**
+ * Draws lines through the given points with one stroke. With a stroke for each piece, a see-through
+ * line would be darker wherever two pieces meet.
+ */
+const strokeLines = (
+    page: PDFPage,
+    overlay: LineOverlay | ArrowOverlay | InkOverlay,
+    layout: PageLayout,
+    lines: Point[][]
+) => {
+    const graphicsState = page.node.newExtGState(
+        'GS',
+        page.doc.context.obj({ Type: 'ExtGState', CA: overlay.opacity })
+    );
+    page.pushOperators(
+        pushGraphicsState(),
+        setGraphicsState(graphicsState),
+        setStrokingColor(colorFromHex(overlay.stroke)),
+        setLineWidth(overlay.strokeWidth),
+        setLineCap(LineCapStyle.Round),
+        setLineJoin(LineJoinStyle.Round),
+        setDashPattern([], 0),
+        ...lines.flatMap((points) => points.map((point, index) => {
+            const { x, y } = viewportToPdf(layout, point.x, point.y);
+            return index === 0 ? moveTo(x, y) : lineTo(x, y);
+        })),
+        stroke(),
+        popGraphicsState(),
+    );
+};
+
 const drawOverlay = async (
     page: PDFPage,
     overlay: OverlayObject,
@@ -429,65 +472,24 @@ const drawOverlay = async (
     }
 
     if (overlay.kind === 'line' || overlay.kind === 'arrow') {
-        const start = viewportToPdf(layout, overlay.x1, overlay.y1);
-        const end = viewportToPdf(layout, overlay.x2, overlay.y2);
-        page.drawLine({
-            start,
-            end,
-            thickness: overlay.strokeWidth,
-            color: colorFromHex(overlay.stroke),
-            opacity: overlay.opacity,
-            lineCap: LineCapStyle.Round,
-        });
-
+        const end = { x: overlay.x2, y: overlay.y2 };
+        const lines = [[{ x: overlay.x1, y: overlay.y1 }, end]];
         if (overlay.kind === 'arrow') {
             const angle = Math.atan2(overlay.y2 - overlay.y1, overlay.x2 - overlay.x1);
             const head = Math.max(10, overlay.strokeWidth * 4);
-            const left = viewportToPdf(
-                layout,
-                overlay.x2 - (Math.cos(angle - 0.4) * head),
-                overlay.y2 - (Math.sin(angle - 0.4) * head)
-            );
-            const right = viewportToPdf(
-                layout,
-                overlay.x2 - (Math.cos(angle + 0.4) * head),
-                overlay.y2 - (Math.sin(angle + 0.4) * head)
-            );
-            page.drawLine({
-                start: end,
-                end: left,
-                thickness: overlay.strokeWidth,
-                color: colorFromHex(overlay.stroke),
-                opacity: overlay.opacity,
-                lineCap: LineCapStyle.Round,
+            const barb = (turn: number): Point => ({
+                x: overlay.x2 - (Math.cos(angle + turn) * head),
+                y: overlay.y2 - (Math.sin(angle + turn) * head),
             });
-            page.drawLine({
-                start: end,
-                end: right,
-                thickness: overlay.strokeWidth,
-                color: colorFromHex(overlay.stroke),
-                opacity: overlay.opacity,
-                lineCap: LineCapStyle.Round,
-            });
+            lines.push([barb(-0.4), end, barb(0.4)]);
         }
+        strokeLines(page, overlay, layout, lines);
         return;
     }
 
     if (overlay.kind === 'ink') {
-        if (overlay.points.length < 2)
-            return;
-        for (let i = 1; i < overlay.points.length; i++) {
-            const start = viewportToPdf(layout, overlay.points[i - 1].x, overlay.points[i - 1].y);
-            const end = viewportToPdf(layout, overlay.points[i].x, overlay.points[i].y);
-            page.drawLine({
-                start,
-                end,
-                thickness: overlay.strokeWidth,
-                color: colorFromHex(overlay.stroke),
-                opacity: overlay.opacity,
-                lineCap: LineCapStyle.Round,
-            });
-        }
+        if (overlay.points.length >= 2)
+            strokeLines(page, overlay, layout, [overlay.points]);
         return;
     }
 

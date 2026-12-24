@@ -3,9 +3,11 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 
 import { get2d, releaseCanvas } from '@/lib/canvas';
 import { viewportRectToPdfDraw } from '@/lib/editCoords';
+import { count } from '@/lib/format';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { openPdfjs, renderPdfjsPage, type PdfjsDocument } from '@/lib/pdfjs';
 import { wordsOnPage } from '@/lib/pictureText';
+import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
@@ -39,6 +41,8 @@ export interface CompareDetails {
     changes: TextChange[];
     /** Page pairs that look different, with the share of the page that differs. */
     visual: { page: number; share: number; boxes: ChangeBox[] }[];
+    /** False when only the text was compared. */
+    comparedLook: boolean;
     pages: [number, number];
     words: [number, number];
 }
@@ -49,7 +53,7 @@ const readWords = async (doc: PdfjsDocument): Promise<Word[]> => {
     const words: Word[] = [];
     for (let index = 0; index < doc.numPages; index += 1) {
         const page = await doc.getPage(index + 1);
-        const { width, height } = page.getViewport({ scale: 1 });
+        const { width, height } = page.getViewport({ scale: 1 / page.userUnit });
         // Running text differs between files in how it is cut into pieces; neighbours without a gap are one word.
         let last: { word: Word; right: number; bottom: number } | null = null;
         for (const { text, left, right, top, bottom } of await wordsOnPage(page)) {
@@ -215,7 +219,7 @@ const makeReport = async (first: Uint8Array, second: Uint8Array, names: [string,
         while (shown.length > 4 && face.widthOfTextAtSize(shown, 9) > width) shown = `${shown.slice(0, -4)}...`;
         return shown;
     };
-    const copies = await Promise.all(sources.map(async (doc) => PDFDocument.load(await doc.save({ updateFieldAppearances: false }), { updateMetadata: false })));
+    const copies = await Promise.all(sources.map(async (doc) => PDFDocument.load(await savePdf(doc, { updateFieldAppearances: false }), { updateMetadata: false })));
     const pages = await Promise.all(copies.map((doc) => report.embedPages(doc.getPages())));
     const count = Math.max(sides[0].length, sides[1].length);
     for (let index = 0; index < count; index += 1) {
@@ -236,7 +240,7 @@ const makeReport = async (first: Uint8Array, second: Uint8Array, names: [string,
             sheet.drawRectangle({ x, y, width, height, borderWidth: 0.5, borderColor: rgb(0.6, 0.65, 0.75) });
         }
     }
-    return report.save();
+    return savePdf(report);
 };
 
 export const run: Operation<CompareOptions> = async (files, options, { signal, onProgress }) => {
@@ -245,7 +249,14 @@ export const run: Operation<CompareOptions> = async (files, options, { signal, o
     const docs = [await openPdfjs(bytes[0]), await openPdfjs(bytes[1])];
     try {
         onProgress({ label: 'Reading the text', fraction: 0.05 });
-        const words = [await readWords(docs[0]), await readWords(docs[1])];
+        const words = await Promise.all(bytes.map(async (file) => {
+            const doc = await openPdfjs(file, undefined, true);
+            try {
+                return await readWords(doc);
+            } finally {
+                await doc.destroy();
+            }
+        }));
         throwIfAborted(signal);
         onProgress({ label: 'Looking for changes', fraction: 0.3 });
         const changes = compareWords(words[0], words[1], options);
@@ -265,13 +276,17 @@ export const run: Operation<CompareOptions> = async (files, options, { signal, o
         }
         onProgress({ label: 'Making the report', fraction: 0.85 });
         const report = await makeReport(bytes[0], bytes[1], [files[0].name, files[1].name], changes);
-        const details: CompareDetails = { changes, visual, pages: [docs[0].numPages, docs[1].numPages], words: [words[0].length, words[1].length] };
-        const same = changes.length === 0 && visual.length === 0 && docs[0].numPages === docs[1].numPages;
+        const details: CompareDetails = { changes, visual, comparedLook: options.visual, pages: [docs[0].numPages, docs[1].numPages], words: [words[0].length, words[1].length] };
+        const extra = docs[1].numPages - docs[0].numPages;
+        const same = changes.length === 0 && visual.length === 0 && extra === 0;
+        const warnings: string[] = [];
+        if (extra !== 0) warnings.push(`The ${extra > 0 ? 'new' : 'old'} file has ${count(Math.abs(extra), 'more page')} than the ${extra > 0 ? 'old' : 'new'} one.`);
+        if (words[0].length === 0 || words[1].length === 0) warnings.push(`${words[0].length === 0 ? files[0].name : files[1].name} has no text. If it is a scan, run OCR PDF on it first.`);
         return {
             outputs: [{ filename: `${baseNameOf(files[0].name)}-compared.pdf`, mimeType: 'application/pdf', bytes: report }],
             details,
             facts: same ? [{ label: 'Result', value: 'No differences' }] : [{ label: 'Text changes', value: String(changes.length) }, { label: 'Pages that look different', value: String(visual.length) }],
-            warnings: words[0].length === 0 || words[1].length === 0 ? [`${words[0].length === 0 ? files[0].name : files[1].name} has no text. If it is a scan, run OCR PDF on it first.`] : [],
+            warnings,
         };
     } finally {
         await Promise.all(docs.map((doc) => doc.destroy()));

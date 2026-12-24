@@ -33,6 +33,7 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 | `lib/warmUp.ts` | Loads what a tool needs while its page is idle, so the first file does not wait. Does nothing when the visitor saves data. |
 | `lib/reader.ts` | The `import()` of every part that a screen loads late. Add new ones here: a second `import()` of the same module gets another file name, and the warm-up would fetch the wrong one. |
 | `public/sw.js`, `lib/offline.ts` | Offline copy, and the cache for code and engines. Only active in production builds. Every answer carries its build in `X-Build` (`next.config.ts`), and a saved page is only shown together with the code of its build. |
+| `lib/announce.ts`, `lib/focusWhenLost.ts`, `lib/focusSoon.ts` | `announce()` tells screen readers what an action did, through one region in the layout. `focusWhenLost()` moves the focus when a pressed button went away with its screen. `focusSoon()` moves it to something the current event adds to the page. |
 | `app/globals.css` | Colours and type. `data-stock` picks the paper colour of a tool group. |
 
 ## Add a tool
@@ -50,4 +51,4 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 
 ## Style
 
-4 spaces in TS and TSX. Folders are `hook/` and `service/` (singular). Interface text: sentence case, plain words, no exclamation marks, and errors say what to do next.
+4 spaces in TS and TSX. Folders are `hook/` and `service/` (singular). Whatever can be dragged, drawn or placed also works with the keyboard and with single taps. Interface text: sentence case, plain words, no exclamation marks, and errors say what to do next.

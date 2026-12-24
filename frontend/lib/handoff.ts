@@ -8,5 +8,3 @@ export const takeHandoff = (): File[] => {
     waiting = [];
     return files;
 };
-
-export const hasHandoff = (): boolean => waiting.length > 0;

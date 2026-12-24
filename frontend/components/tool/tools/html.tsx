@@ -7,6 +7,7 @@ import Button from '@/components/ui/button';
 import { Segmented, SelectField, TextField, Toggle } from '@/components/ui/controls';
 import { TOOLS } from '@/constants/tools';
 import { isAccepted } from '@/lib/accepts';
+import { focusWhenLost } from '@/lib/focusWhenLost';
 import { useToolRun } from '@/hook/useToolRun';
 import { takeHandoff } from '@/lib/handoff';
 import type { OperationContext, OperationResult } from '@/types/operation';
@@ -39,7 +40,7 @@ const savePage = (url: string, options: WebPageOptions) => async ({ signal, onPr
     return { outputs: [{ filename: `${title.replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim()}.pdf`, mimeType: 'application/pdf', bytes }] };
 };
 
-const WebPage = ({ options, onOptions, onRun, message, url, onUrl }: { options: WebPageOptions; onOptions: (patch: Partial<WebPageOptions>) => void; onRun: () => void; message: string | null; url: string; onUrl: (url: string) => void }) => {
+const WebPage = ({ options, onOptions, onRun, message, url, onUrl, back }: { /** After a run, the address gets the focus again. */ back: boolean; options: WebPageOptions; onOptions: (patch: Partial<WebPageOptions>) => void; onRun: () => void; message: string | null; url: string; onUrl: (url: string) => void }) => {
     const submit = (event: FormEvent) => {
         event.preventDefault();
         if (url.trim()) onRun();
@@ -47,7 +48,7 @@ const WebPage = ({ options, onOptions, onRun, message, url, onUrl }: { options: 
     const long = options.pageSize === 'long';
     return (
         <form onSubmit={submit} className="space-y-6">
-            <TextField label="Web address" placeholder="example.com/article" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} value={url} onChange={onUrl} error={message} hint="Any page that opens without signing in." />
+            <TextField label="Web address" placeholder="example.com/article" inputMode="url" autoComplete="url" autoCapitalize="none" spellCheck={false} autoFocus={back} value={url} onChange={onUrl} error={message} alert hint="Any page that opens without signing in." />
             <div className="grid gap-5 sm:grid-cols-2">
                 <SelectField
                     label="Page size" value={options.pageSize} onChange={(pageSize) => onOptions({ pageSize })}
@@ -72,6 +73,7 @@ const WebPage = ({ options, onOptions, onRun, message, url, onUrl }: { options: 
 const LocalPage = ({ file, onFile }: { file: File | null; onFile: (file: File | null) => void }) => {
     const input = useRef<HTMLInputElement>(null);
     const frame = useRef<HTMLIFrameElement>(null);
+    const name = useRef<HTMLParagraphElement>(null);
     const [html, setHtml] = useState('');
     const [problem, setProblem] = useState<string | null>(null);
 
@@ -81,6 +83,8 @@ const LocalPage = ({ file, onFile }: { file: File | null; onFile: (file: File | 
         file.text().then((text) => { if (!gone) setHtml(text); }).catch(() => { if (!gone) setProblem('This file could not be read.'); });
         return () => { gone = true; };
     }, [file]);
+    // The button that chose the file goes away with the empty sheet.
+    useEffect(() => { if (file) focusWhenLost(name.current); }, [file]);
     const choose = (chosen: File | undefined) => {
         if (!chosen) return;
         if (!isAccepted(chosen, tool.accept)) { setProblem('This is not an HTML file.'); return; }
@@ -111,7 +115,7 @@ const LocalPage = ({ file, onFile }: { file: File | null; onFile: (file: File | 
             ) : (
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-3">
-                        <p className="mr-auto min-w-0 truncate font-semibold">{file.name}</p>
+                        <p ref={name} tabIndex={-1} className="mr-auto min-w-0 truncate font-semibold outline-none">{file.name}</p>
                         <Button look="quiet" size="sm" onClick={() => input.current?.click()}>Other file</Button>
                         <Button onClick={print} disabled={!html}><Printer className="size-5" aria-hidden="true" />Save as PDF</Button>
                     </div>
@@ -130,11 +134,12 @@ const HtmlToPdf = () => {
     const [url, setUrl] = useState('');
     const [file, setFile] = useState<File | null>(null);
     const [options, setOptions] = useState(DEFAULT_WEB_PAGE_OPTIONS);
+    const [ran, setRan] = useState(false);
     const { state, start, cancel, reset } = useToolRun();
     useWorkspaceFlag(state.phase === 'running' || state.phase === 'done' || file !== null);
 
     useEffect(() => {
-        const [handed] = takeHandoff();
+        const handed = takeHandoff().find((entry) => isAccepted(entry, tool.accept));
         if (handed) { setFile(handed); setSource('file'); }
     }, []);
 
@@ -142,9 +147,9 @@ const HtmlToPdf = () => {
     if (state.phase === 'done') return <ResultView tool={tool} run={state.run} onAgain={reset} onRestart={() => { reset(); setUrl(''); }} />;
     return (
         <div className="sheet-fold max-w-4xl space-y-6 bg-sheet p-5 text-ink sm:p-8" style={{ ['--fold' as string]: '44px' }}>
-            <div className="max-w-sm"><Segmented label="What do you have?" value={source} onChange={setSource} options={[{ value: 'web', label: 'Web address' }, { value: 'file', label: 'HTML file' }]} /></div>
+            <div className="max-w-sm"><Segmented label="What do you have?" value={source} onChange={(next) => { setRan(false); setSource(next); }} options={[{ value: 'web', label: 'Web address' }, { value: 'file', label: 'HTML file' }]} /></div>
             {source === 'web'
-                ? <WebPage options={options} onOptions={(patch) => setOptions((old) => ({ ...old, ...patch }))} url={url} onUrl={setUrl} message={state.phase === 'failed' ? state.message : null} onRun={() => void start(savePage(url.trim(), options), 0)} />
+                ? <WebPage options={options} onOptions={(patch) => setOptions((old) => ({ ...old, ...patch }))} url={url} onUrl={setUrl} message={state.phase === 'failed' ? state.message : null} back={ran} onRun={() => { setRan(true); void start(savePage(url.trim(), options), 0); }} />
                 : <LocalPage file={file} onFile={setFile} />}
         </div>
     );

@@ -35,12 +35,12 @@ const OverlayShape: React.FC<{
                     fontFamily="PDFSuite Notes, sans-serif"
                     textAnchor={overlay.align === 'center' ? 'middle' : overlay.align === 'right' ? 'end' : 'start'}
                 >
-                    {wrapOverlayContent(overlay.content || 'Text', overlay.width, overlay.fontSize, overlay.bold).map((line, index) => {
+                    {wrapOverlayContent(overlay.content, overlay.width, overlay.fontSize, overlay.bold).map((line, index) => {
                         const x = overlay.align === 'center'
                             ? overlay.x + overlay.width / 2
                             : overlay.align === 'right'
-                                ? overlay.x + overlay.width - 4
-                                : overlay.x + 4;
+                                ? overlay.x + overlay.width
+                                : overlay.x;
                         return (
                             <tspan
                                 key={`${overlay.id}-${index}`}
@@ -67,6 +67,7 @@ const OverlayShape: React.FC<{
                 y={overlay.y}
                 width={overlay.width}
                 height={overlay.height}
+                preserveAspectRatio="none"
                 opacity={overlay.opacity}
                 transform={common.transform}
             />
@@ -104,27 +105,21 @@ const OverlayShape: React.FC<{
     }
 
     if (overlay.kind === 'line' || overlay.kind === 'arrow') {
-        const markerId = `arrow-${overlay.id}`;
+        const { x1, y1, x2, y2 } = overlay;
+        // The same head as in the saved file.
+        const angle = Math.atan2(y2 - y1, x2 - x1);
+        const head = Math.max(10, overlay.strokeWidth * 4);
+        const barb = (turn: number) => `${x2 - (Math.cos(angle + turn) * head)} ${y2 - (Math.sin(angle + turn) * head)}`;
         return (
-            <g opacity={overlay.opacity}>
-                {overlay.kind === 'arrow' && (
-                    <defs>
-                        <marker id={markerId} markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                            <polygon points="0 0, 8 3, 0 6" fill={overlay.stroke} />
-                        </marker>
-                    </defs>
-                )}
-                <line
-                    x1={overlay.x1}
-                    y1={overlay.y1}
-                    x2={overlay.x2}
-                    y2={overlay.y2}
-                    stroke={overlay.stroke}
-                    strokeWidth={overlay.strokeWidth}
-                    strokeLinecap="round"
-                    markerEnd={overlay.kind === 'arrow' ? `url(#${markerId})` : undefined}
-                />
-            </g>
+            <path
+                d={`M${x1} ${y1}L${x2} ${y2}${overlay.kind === 'arrow' ? `M${barb(-0.4)}L${x2} ${y2}L${barb(0.4)}` : ''}`}
+                fill="none"
+                stroke={overlay.stroke}
+                strokeWidth={overlay.strokeWidth}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={overlay.opacity}
+            />
         );
     }
 

@@ -28,6 +28,27 @@ describe('suggestTools', () => {
     it('offers tools for each kind in a mixed pile', () => {
         expect(ids(pdf({ kind: 'image' }), pdf({ kind: 'word' }))).toEqual(['jpg-to-pdf', 'scan-to-pdf', 'word-to-pdf']);
         expect(ids(pdf({ kind: 'other' }))).toEqual([]);
+        expect(ids(pdf(), pdf({ kind: 'other' }))).toEqual(ids(pdf()));
+    });
+
+    it('says which file is meant when there are several kinds', () => {
+        const reasons = suggestTools([pdf(), pdf({ kind: 'image' }), pdf({ kind: 'image' }), pdf({ kind: 'word' })]).map(({ reason }) => reason);
+        expect(reasons).toEqual([
+            'For the PDF: move, turn or delete any of its 3 pages',
+            'For the PDF: change text, or add notes and pictures',
+            'For the pictures: put 2 pictures in one PDF',
+            'For the pictures: straightens, crops and cleans photos of paper',
+            'For the Word file: looks the same on every device',
+        ]);
+        expect(suggestTools([pdf(), pdf()])[0].reason).toBe('Put all 2 in one PDF, in the order you like');
+    });
+
+    it('offers to shrink a middling file, but not as the first thing', () => {
+        const [first, ...others] = suggestTools([pdf({ size: 400 * 1024 })]);
+        expect(first.id).not.toBe('compress');
+        expect(others).toContainEqual({ id: 'compress', reason: 'See if it gets smaller than 400 KB' });
+        expect(ids(pdf({ size: 100 * 1024 }))).not.toContain('compress');
+        expect(ids(pdf({ size: 5 * 1_048_576 })).filter((id) => id === 'compress')).toHaveLength(1);
     });
 });
 

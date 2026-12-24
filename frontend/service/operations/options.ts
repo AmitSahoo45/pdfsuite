@@ -46,7 +46,7 @@ export interface RotateOptions {
     angle: 90 | 180 | 270;
     which: 'all' | 'portrait' | 'landscape' | 'range';
     ranges: string;
-    /** Exact turns chosen page by page: file index, page index, degrees. Replaces the settings above. */
+    /** Turns made page by page: file index, page index, degrees. Such a page keeps its own turn, whatever `angle` and the shape of the page say. */
     pages?: Record<number, Record<number, number>>;
 }
 

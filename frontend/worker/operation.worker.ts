@@ -27,8 +27,9 @@ self.onmessage = async ({ data }: MessageEvent<RunRequest | WarmRequest>) => {
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const memory = error instanceof RangeError || /out of memory|allocation failed|array buffer/i.test(message);
+        const offline = !memory && isConnectionProblem(error);
         // Without a message there is nothing to show; the console then holds the cause.
         if (!message) console.error(error);
-        reply({ type: 'error', message: memory ? 'This browser ran out of memory. Close other tabs, or split the file first.' : isConnectionProblem(error) ? 'A part of this tool could not be downloaded. Check your connection and try again.' : message || 'This file could not be processed.' });
+        reply({ type: 'error', offline, message: memory ? 'This browser ran out of memory. Close other tabs, or split the file first.' : offline ? 'A part of this tool could not be downloaded. Check your connection and try again.' : message || 'This file could not be processed.' });
     }
 };

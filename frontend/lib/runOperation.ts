@@ -1,6 +1,8 @@
 import type { JobId, OperationContext, OperationFile, OperationResult } from '@/types/operation';
 import type { RunReply, RunRequest, WarmRequest } from '@/types/runner';
 
+import { ConnectionError } from './connection';
+
 const aborted = () => new DOMException('Stopped', 'AbortError');
 
 const startWorker = () => new Worker(new URL('../worker/operation.worker.ts', import.meta.url));
@@ -49,11 +51,11 @@ export const runOperation = (id: JobId, files: OperationFile[], options: unknown
         worker.onmessage = ({ data }: MessageEvent<RunReply>) => {
             if (data.type === 'progress') onProgress(data.progress);
             else if (data.type === 'done') finish(() => resolve(data.result));
-            else finish(() => reject(new Error(data.message)));
+            else finish(() => reject(data.offline ? new ConnectionError(data.message) : new Error(data.message)));
         };
         worker.onerror = (event) => {
             event.preventDefault();
-            finish(() => reject(new Error('This tool could not start. Check your connection and reload the page.')));
+            finish(() => reject(new ConnectionError('This tool could not start. Check your connection and reload the page.')));
         };
         worker.postMessage({ id, files: files.map(({ name, blob, rotation }) => ({ name, blob, rotation })), options } satisfies RunRequest);
     });

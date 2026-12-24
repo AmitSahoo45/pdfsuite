@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import Button from '@/components/ui/button';
@@ -23,20 +23,29 @@ export const useWidth = <Node extends HTMLElement>() => {
 };
 
 export const PageSwitch = ({ page, total, onPage, children }: { page: number; total: number; onPage: (page: number) => void; children?: ReactNode }) => (
-    <div className="mb-3 flex flex-wrap items-center gap-1.5 text-on-band">
+    <div className="mb-3 flex flex-wrap items-center gap-x-0.5 gap-y-1.5 text-on-band sm:gap-x-1.5">
         <Button look="quiet" size="sm" className="px-2 text-on-band" aria-label="Previous page" disabled={page === 0} onClick={() => onPage(page - 1)}><ChevronLeft className="size-5" aria-hidden="true" /></Button>
         <label className="flex items-center gap-1.5">
             <span>Page</span>
             <input
                 type="number" min={1} max={total} value={page + 1} aria-label="Page number"
                 onChange={(event) => { const next = Number(event.target.value) - 1; if (next >= 0 && next < total) onPage(next); }}
-                className="h-9 w-16 rounded-md bg-sheet px-2 text-center text-ink"
+                className="h-9 w-11 rounded-md bg-sheet px-1 text-center text-ink sm:w-16 sm:px-2"
             />
             <span>of {total}</span>
         </label>
         <Button look="quiet" size="sm" className="px-2 text-on-band" aria-label="Next page" disabled={page >= total - 1} onClick={() => onPage(page + 1)}><ChevronRight className="size-5" aria-hidden="true" /></Button>
         <div className="ml-auto flex flex-wrap items-center gap-1">{children}</div>
     </div>
+);
+
+/** Smaller, fit and larger. `zoom` is what shows now, 1 for the real size; `null` goes back to the width of the window. */
+export const ZoomButtons = ({ zoom, onZoom }: { zoom: number; onZoom: (zoom: number | null) => void }) => (
+    <span className="flex shrink-0 items-center">
+        <Button look="quiet" size="sm" className="px-2 text-on-band" aria-label="Smaller" title="Smaller" onClick={() => onZoom(Math.max(0.25, zoom / 1.2))}><ZoomOut className="size-5" aria-hidden="true" /></Button>
+        <Button look="quiet" size="sm" className="min-w-12 px-1 text-on-band tabular-nums sm:min-w-16" title="Back to the start size" onClick={() => onZoom(null)}>{Math.round(zoom * 100)}%</Button>
+        <Button look="quiet" size="sm" className="px-2 text-on-band" aria-label="Larger" title="Larger" onClick={() => onZoom(Math.min(4, zoom * 1.2))}><ZoomIn className="size-5" aria-hidden="true" /></Button>
+    </span>
 );
 
 /** One large page to draw on. The children lie over the page and use fractions of it. */

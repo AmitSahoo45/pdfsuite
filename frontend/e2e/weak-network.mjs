@@ -47,7 +47,7 @@ const drawn = () => {
     return !document.querySelector('#main [role=alert]') && (!first || first.classList.contains('drawn'));
 };
 
-const use = async (page, files, timeout, before) => {
+const runTool = async (page, files, timeout, before) => {
     await addFiles(page, files);
     if (before) await before(page);
     await page.waitForFunction(() => { const go = document.querySelector('[aria-describedby=run-hint]'); return go && !go.disabled; }, { timeout: 40_000 });
@@ -58,7 +58,7 @@ const use = async (page, files, timeout, before) => {
 const convert = async () => {
     const browser = await launch();
     try {
-        return await use(await open(browser, 'word-to-pdf'), [f.letter], 90_000);
+        return await runTool(await open(browser, 'word-to-pdf'), [f.letter], 90_000);
     } finally { await browser.close(); }
 };
 
@@ -89,7 +89,7 @@ await check('code', 'code that did not arrive is fetched again', async () => {
         const page = await open(browser, 'merge-pdf', { start: () => { Object.defineProperty(navigator, 'connection', { value: { saveData: true } }); } });
         await page.waitForFunction(() => navigator.serviceWorker.controller, { timeout: 20_000 });
         mode = 'drop';
-        const { ok, title } = await use(page, [f.report, f.report2], 40_000);
+        const { ok, title } = await runTool(page, [f.report, f.report2], 40_000);
         if (!ok) throw new Error(title);
         if (seen.size === 0) throw new Error('nothing was dropped');
     } finally { await browser.close(); }
@@ -113,7 +113,7 @@ for (const [slug, files] of Object.entries(READY))
             const page = await open(context, slug);
             await quiet();
             mode = 'gone';
-            const { ok, title } = await use(page, files, 40_000, ready(slug));
+            const { ok, title } = await runTool(page, files, 40_000, ready(slug));
             if (!ok) throw new Error(`${title} (asked for ${[...late].join(', ')})`);
         } finally { await context.close(); }
     });

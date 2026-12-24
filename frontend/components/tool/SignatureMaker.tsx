@@ -1,10 +1,12 @@
 'use client';
 
 import { Caveat, Great_Vibes, Sacramento } from 'next/font/google';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 
 import Button from '@/components/ui/button';
 import { ColorField, Segmented, TextField, Toggle } from '@/components/ui/controls';
+import { useOneAtATime } from '@/hook/useOneAtATime';
+import type { NamedColour } from '@/lib/colours';
 import { readPicture } from '@/lib/pickPicture';
 
 const caveat = Caveat({ subsets: ['latin', 'latin-ext', 'cyrillic'], weight: '600', preload: false });
@@ -13,7 +15,7 @@ const sacramento = Sacramento({ subsets: ['latin', 'latin-ext'], weight: '400', 
 
 const HANDS = [{ font: vibes, size: 96 }, { font: caveat, size: 96 }, { font: sacramento, size: 104 }];
 
-const INKS = ['#0a0a0a', '#1b2f9e', '#7a1022'];
+const INKS: NamedColour[] = ['#0a0a0a', '#1b2f9e', '#7a1022'];
 
 type Stroke = { x: number; y: number; width: number }[];
 
@@ -35,7 +37,8 @@ const trimmed = async (canvas: OffscreenCanvas | HTMLCanvasElement): Promise<Blo
 const Pad = ({ ink, onReady }: { ink: string; onReady: (make: (() => Promise<Blob | null>) | null) => void }) => {
     const canvas = useRef<HTMLCanvasElement>(null);
     const strokes = useRef<Stroke[]>([]);
-    const drawing = useRef(false);
+    /** The pointer that draws. Other fingers and the palm of the hand do not. */
+    const drawing = useRef<number | null>(null);
     const [empty, setEmpty] = useState(true);
 
     const draw = () => {
@@ -65,7 +68,7 @@ const Pad = ({ ink, onReady }: { ink: string; onReady: (make: (() => Promise<Blo
         return { x: ((event.clientX - box.left) / box.width) * 1000, y: ((event.clientY - box.top) / box.height) * 400 };
     };
     const onMove = (event: PointerEvent) => {
-        if (!drawing.current) return;
+        if (event.pointerId !== drawing.current) return;
         const stroke = strokes.current.at(-1)!;
         for (const part of event.nativeEvent.getCoalescedEvents?.() ?? [event.nativeEvent]) {
             const next = point(part as unknown as PointerEvent);
@@ -77,6 +80,18 @@ const Pad = ({ ink, onReady }: { ink: string; onReady: (make: (() => Promise<Blo
         }
         draw();
     };
+    const onDown = (event: PointerEvent) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        drawing.current = event.pointerId;
+        canvas.current!.setPointerCapture(event.pointerId);
+        strokes.current.push([{ ...point(event), width: 8 }]);
+        draw();
+    };
+    const onEnd = (event: PointerEvent) => {
+        if (event.pointerId !== drawing.current) return;
+        drawing.current = null;
+        changed();
+    };
     const changed = () => {
         const has = strokes.current.length > 0;
         setEmpty(!has);
@@ -87,8 +102,7 @@ const Pad = ({ ink, onReady }: { ink: string; onReady: (make: (() => Promise<Blo
             <div className="relative rounded-md bg-white outline-2 outline-rule-strong">
                 <canvas
                     ref={canvas} width={1000} height={400} aria-label="Draw your signature here" className="block aspect-[5/2] w-full cursor-crosshair touch-none"
-                    onPointerDown={(event) => { drawing.current = true; canvas.current!.setPointerCapture(event.pointerId); strokes.current.push([{ ...point(event), width: 8 }]); draw(); }}
-                    onPointerMove={onMove} onPointerUp={() => { drawing.current = false; changed(); }} onPointerCancel={() => { drawing.current = false; changed(); }}
+                    onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onEnd} onPointerCancel={onEnd}
                 />
                 {empty && <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[#5a66b0]">Sign here</p>}
             </div>
@@ -101,15 +115,17 @@ const Pad = ({ ink, onReady }: { ink: string; onReady: (make: (() => Promise<Blo
 };
 
 /** Draw, type or upload a signature. Gives back a picture with a clear background. */
-const SignatureMaker = ({ onDone }: { onDone: (picture: Blob, remember: boolean) => void }) => {
+const SignatureMaker = ({ onDone }: { onDone: (picture: Blob, remember: boolean) => Promise<void> }) => {
     const [way, setWay] = useState<'draw' | 'type' | 'upload'>('draw');
-    const [ink, setInk] = useState(INKS[0]);
+    const [ink, setInk] = useState<string>(INKS[0]);
     const [name, setName] = useState('');
     const [hand, setHand] = useState(0);
     const [remember, setRemember] = useState(false);
     const [drawn, setDrawn] = useState<(() => Promise<Blob | null>) | null>(null);
     const [upload, setUpload] = useState<{ blob: Blob; url: string } | null>(null);
     const [problem, setProblem] = useState('');
+    const hands = useId();
+    const oneAtATime = useOneAtATime();
 
     const typed = async () => {
         const { font, size } = HANDS[hand];
@@ -121,10 +137,10 @@ const SignatureMaker = ({ onDone }: { onDone: (picture: Blob, remember: boolean)
         pen.fillText(name, size, size * 3);
         return trimmed(canvas);
     };
-    const save = async () => {
+    const save = () => oneAtATime(async () => {
         const blob = way === 'draw' ? await drawn?.() : way === 'type' ? await typed() : upload?.blob;
-        if (blob) onDone(blob, remember);
-    };
+        if (blob) await onDone(blob, remember);
+    });
     const pick = async (file: File | undefined) => {
         if (!file) return;
         setProblem('');
@@ -139,15 +155,22 @@ const SignatureMaker = ({ onDone }: { onDone: (picture: Blob, remember: boolean)
     return (
         <div className="space-y-4">
             <Segmented label="New signature" value={way} options={[{ value: 'draw', label: 'Draw' }, { value: 'type', label: 'Type' }, { value: 'upload', label: 'Photo' }]} onChange={setWay} />
-            {way === 'draw' && <Pad ink={ink} onReady={(make) => setDrawn(() => make)} />}
+            {/* Only hidden, so the drawing is still there after a look at the other ways. */}
+            <div hidden={way !== 'draw'}><Pad ink={ink} onReady={(make) => setDrawn(() => make)} /></div>
             {way === 'type' && (
                 <>
                     <TextField label="Your name" value={name} onChange={setName} autoComplete="name" />
-                    <div className="space-y-1.5" role="radiogroup" aria-label="Handwriting">
-                        {HANDS.map(({ font }, index) => (
-                            <button key={index} type="button" role="radio" aria-checked={hand === index} onClick={() => setHand(index)} className={`${font.className} block w-full overflow-hidden whitespace-nowrap rounded-md bg-white px-3 py-2 text-left text-3xl leading-normal outline-2 outline-rule aria-checked:outline-3 aria-checked:outline-action`} style={{ color: ink }}>{name || 'Your name'}</button>
-                        ))}
-                    </div>
+                    <fieldset>
+                        <legend className="mb-1.5 font-semibold">Handwriting</legend>
+                        <div className="space-y-1.5">
+                            {HANDS.map(({ font }, index) => (
+                                <label key={index} className={`${font.className} block cursor-pointer overflow-hidden whitespace-nowrap rounded-md border-2 border-rule bg-white px-3 py-2 text-3xl leading-normal has-[:checked]:border-action has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink`} style={{ color: ink }}>
+                                    <input type="radio" name={hands} className="sr-only" checked={hand === index} onChange={() => setHand(index)} aria-label={`${name || 'Your name'}, style ${index + 1}`} />
+                                    {name || 'Your name'}
+                                </label>
+                            ))}
+                        </div>
+                    </fieldset>
                 </>
             )}
             {way === 'upload' && (

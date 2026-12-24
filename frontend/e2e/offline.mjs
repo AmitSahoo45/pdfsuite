@@ -27,7 +27,7 @@ const typePasswords = async (page) => {
     for (const field of await page.$$('#main input[type=password]')) await field.type('hunter22');
 };
 
-const use = async ({ slug, files, before }, when) => {
+const runTool = async ({ slug, files, before }, when) => {
     const page = await open(browser, slug);
     await addFiles(page, files);
     await page.waitForSelector('#run-hint', { timeout: 60_000 });
@@ -89,7 +89,7 @@ try {
     await page.waitForFunction(() => document.querySelector('#main')?.textContent.includes('shared photo.png'), { timeout: 30_000 });
     console.log('ok      a shared file arrives on the home page');
     await page.close();
-    await use(office, 'the first time, which keeps the converter');
+    await runTool(office, 'the first time, which keeps the converter');
 
     server.kill();
     for (let tries = 0; await answers(); tries += 1) {
@@ -97,7 +97,7 @@ try {
         await pause(250);
     }
 
-    for (const tool of TOOLS) await use(tool, 'without a server');
+    for (const tool of TOOLS) await runTool(tool, 'without a server');
 
     page = await open(browser, '');
     await page.evaluate(async () => {

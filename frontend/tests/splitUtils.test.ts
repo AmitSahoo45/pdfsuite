@@ -23,7 +23,7 @@ describe('splitUtils', () => {
         const parsed = parsePageRanges('1-5', 4);
         expect(parsed.ok).toBe(false);
         if (parsed.ok) return;
-        expect(parsed.error).toContain('exceeds page count');
+        expect(parsed.error).toBe('There is no page 5. The last one is 4.');
     });
 
     it('expands ranges and supports dedupe', () => {

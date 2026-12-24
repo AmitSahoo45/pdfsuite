@@ -8,6 +8,7 @@ import CommandPalette from '@/components/site/CommandPalette';
 import Footer from '@/components/site/Footer';
 import Header from '@/components/site/Header';
 import { THEME_SCRIPT } from '@/components/site/themeScript';
+import { ANNOUNCER_ID } from '@/lib/announce';
 import { SITE_CARD, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site';
 
 import './globals.css';
@@ -75,10 +76,13 @@ const RootLayout = ({ children }: Readonly<{ children: React.ReactNode }>) => (
             <Footer />
             <CommandPalette />
             <AppHelper />
+            <p id={ANNOUNCER_ID} role="status" className="sr-only" />
             <Toaster
-                position="bottom-center"
+                position="top-center"
+                // Below the header. At the bottom of a phone they would cover the main button.
+                containerStyle={{ top: 76 }}
                 toastOptions={{
-                    style: { background: 'var(--ink)', color: 'var(--desk)', borderRadius: 6, boxShadow: 'none', maxWidth: 480 },
+                    style: { background: 'var(--ink)', color: 'var(--desk)', borderRadius: 6, border: '1px solid transparent', boxShadow: 'none', maxWidth: 480 },
                     iconTheme: { primary: 'var(--desk)', secondary: 'var(--ink)' },
                 }}
             />

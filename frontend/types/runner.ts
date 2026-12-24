@@ -14,4 +14,5 @@ export interface WarmRequest {
 export type RunReply =
     | { type: 'progress'; progress: OperationProgress }
     | { type: 'done'; result: OperationResult }
-    | { type: 'error'; message: string };
+    /** `offline`: something could not be fetched, so the file is not to blame. */
+    | { type: 'error'; message: string; offline: boolean };

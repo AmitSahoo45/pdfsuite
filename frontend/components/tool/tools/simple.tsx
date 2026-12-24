@@ -1,9 +1,12 @@
 'use client';
 
 import OverlayShape from '@/components/edit/OverlayShape';
+import Button from '@/components/ui/button';
 import { ChoiceList, ColorField, NumberField, PagesField, PositionGrid, Segmented, SelectField, Slider, TextField, Toggle, rangeProblem } from '@/components/ui/controls';
 import { usePageSizes, usePdfDocument } from '@/hook/usePdfDocument';
+import { focusWhenLost } from '@/lib/focusWhenLost';
 import { count } from '@/lib/format';
+import { pagesToRanges, rangesToPages } from '@/lib/pageRanges';
 import { pageNumberOverlay, pageNumberText, watermarkOverlays } from '@/lib/marks';
 import { readPicture } from '@/lib/pickPicture';
 import * as o from '@/service/operations/options';
@@ -28,9 +31,9 @@ const merge: ToolUi<o.MergeOptions> = {
     defaults: o.DEFAULT_MERGE_OPTIONS,
     action: verb('Merge PDFs', 'Merge # PDFs'),
     minFiles: 2, canSort: true, canRotate: true,
-    Panel: ({ options, onChange }) => (
+    Panel: ({ options, onChange, files }) => (
         <>
-            <TextField label="Name of the new file" value={options.filename ?? ''} placeholder="merged" onChange={(filename) => onChange({ filename })} />
+            <TextField label="Name of the new file" value={options.filename ?? ''} placeholder={files[0] ? `${files[0].name.replace(/\.pdf$/i, '')}-merged` : 'merged'} onChange={(filename) => onChange({ filename })} />
             <Toggle label="Add a bookmark for each file" hint="Makes a long PDF easy to jump through." checked={options.bookmarks} onChange={(bookmarks) => onChange({ bookmarks })} />
         </>
     ),
@@ -69,48 +72,66 @@ const split: ToolUi<o.SplitOptions> = {
     ),
 };
 
-/** Settings first; a click on a page then changes only that page. */
-const RotateStage = ({ files, options, onChange, actions }: StageProps<o.RotateOptions>) => {
+type RotateSettings = o.RotateOptions & { turnedFile?: string };
+
+/** Turns made by hand belong to the one file they were made on, not to a file added or left later. */
+const turnsByHand = (files: ToolFile[], { pages, turnedFile }: RotateSettings) => (files.length === 1 && files[0].id === turnedFile ? pages : undefined);
+
+/** The settings turn all pages alike, and the button on a page turns only that one. */
+const RotateStage = ({ files, options, onChange, actions }: StageProps<RotateSettings>) => {
     const [file] = files;
     const single = files.length === 1 && file.status === 'ready';
     const { doc } = usePdfDocument(single ? file.blob : null);
     const sizes = usePageSizes(doc);
     if (!single) return <FileGrid files={files} actions={actions} canAdd />;
+    const byHand = turnsByHand(files, options)?.[0];
+    const some = options.which === 'range' ? rangesToPages(options.ranges, file.pages ?? 0, 'all') ?? new Set<number>() : null;
     const planned = (page: number): number => {
-        if (options.pages) return options.pages[0]?.[page] ?? 0;
+        if (some && !some.has(page)) return 0;
+        if (byHand?.[page] !== undefined) return byHand[page];
         const size = sizes[page];
         if (options.which === 'portrait' && size && size.width > size.height) return 0;
         if (options.which === 'landscape' && size && size.width <= size.height) return 0;
         return options.angle;
     };
-    const turnOne = (page: number) => {
-        const all = Object.fromEntries(Array.from({ length: file.pages ?? 0 }, (_, index) => [index, planned(index)]));
-        all[page] = (all[page] + 90) % 360;
-        onChange({ pages: { 0: all } });
-    };
+    const turnOne = (page: number) => onChange({
+        pages: { 0: { ...byHand, [page]: (planned(page) + 90) % 360 } }, turnedFile: file.id,
+        ...(some && !some.has(page) && { ranges: pagesToRanges([...some, page]) }),
+    });
     return (
         <PagePicker
-            file={file} whenEmpty="all" ranges={options.which === 'range' && !options.pages ? options.ranges : ''}
-            onRanges={(ranges) => onChange({ which: 'range', ranges, pages: undefined })} onTurn={turnOne}
-            turnOf={(page) => (options.which === 'range' && !options.pages && options.ranges ? 0 : planned(page))}
+            file={file} whenEmpty="all" ranges={some ? options.ranges : ''}
+            onRanges={(ranges) => onChange({ which: 'range', ranges })} onTurn={turnOne}
+            turnOf={planned}
         />
     );
 };
 
-const rotate: ToolUi<o.RotateOptions> = {
+const rotate: ToolUi<RotateSettings> = {
     defaults: o.DEFAULT_ROTATE_OPTIONS,
     action: verb('Rotate PDF', 'Rotate # PDFs'),
     Stage: RotateStage,
     problem: (files, options) => (options.which === 'range' ? checkRanges(files, options) : null),
+    prepare: (options, files) => ({ ...options, pages: turnsByHand(files, options) }),
     Panel: ({ options, onChange, files }) => (
         <>
-            <Segmented label="Turn" value={options.angle} options={[{ value: 270, label: 'Left' }, { value: 90, label: 'Right' }, { value: 180, label: 'Upside down' }]} onChange={(angle) => onChange({ angle, pages: undefined })} />
+            <Segmented label="Turn" value={options.angle} options={[{ value: 270, label: 'Left' }, { value: 90, label: 'Right' }, { value: 180, label: 'Upside down' }]} onChange={(angle) => onChange({ angle })} />
             <SelectField
-                label="Which pages" value={options.which} onChange={(which) => onChange({ which, pages: undefined })}
+                label="Which pages" value={options.which} onChange={(which) => onChange({ which })}
                 options={[{ value: 'all', label: 'All pages' }, { value: 'portrait', label: 'Upright pages only' }, { value: 'landscape', label: 'Wide pages only' }, { value: 'range', label: 'Some pages' }]}
             />
             {options.which === 'range' && <Pages options={options} onChange={onChange} files={files} />}
-            {options.pages && <p className="text-ink-soft">Pages you turned by hand keep their own turn.</p>}
+            {turnsByHand(files, options) && (
+                <div>
+                    <p className="text-ink-soft">Pages you turned by hand keep their own turn.</p>
+                    <Button
+                        look="quiet" size="sm" className="-ml-3"
+                        onClick={() => { onChange({ pages: undefined }); requestAnimationFrame(() => focusWhenLost(document.querySelector<HTMLElement>('#tool-panel :checked'))); }}
+                    >
+                        Undo the turns by hand
+                    </Button>
+                </div>
+            )}
         </>
     ),
 };

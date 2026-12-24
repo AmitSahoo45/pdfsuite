@@ -12,11 +12,13 @@
  * there are no outlines around cards and no drop shadows.
  */
 :root {
+  color-scheme: light;
+
   --ink: #001489;
   --ink-soft: #33419b;
   --ink-faint: #5a66b0;
   --rule: #c5cdea;
-  --rule-strong: #8e9ad0;
+  --rule-strong: #7f8ac6;
   --desk: #edf0fa;
   --sheet: #ffffff;
   --well: #f5f7fd;
@@ -44,11 +46,13 @@
 }
 
 .dark {
+  color-scheme: dark;
+
   --ink: #eef1ff;
   --ink-soft: #bcc5f4;
   --ink-faint: #929de0;
   --rule: #2a3686;
-  --rule-strong: #4c5abb;
+  --rule-strong: #5b69cb;
   --desk: #060c3b;
   --sheet: #0d1652;
   --well: #111b60;
@@ -84,6 +88,13 @@
   --glyph-sheet: #ffffff;
   --glyph-ink: #001489;
   --glyph-tint: var(--stock);
+  /* Lines of a drawing that lie on the band and not on the sheet. */
+  --glyph-line: #001489;
+}
+
+/* White sheets need a band that is not white. */
+:root:not(.dark) .tool-band[data-stock='white'] {
+  --band: #dfe5f8;
 }
 
 .dark [data-stock] {
@@ -94,6 +105,7 @@
   --glyph-sheet: var(--stock);
   --glyph-ink: #06104f;
   --glyph-tint: #ffffff;
+  --glyph-line: var(--stock);
 }
 
 @theme inline {
@@ -157,6 +169,8 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    /* A control that gets the focus must not stop under the header. */
+    scroll-padding-top: 5rem;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -315,4 +329,49 @@ html[data-workspace='on'] .tool-heading {
 
 html[data-workspace='on'] .tool-band {
   min-height: calc(100dvh - 4rem);
+}
+
+/* The bar with the main button lies over the end of the window below this width. */
+@media (max-width: 63.99rem) {
+  html[data-workspace='on'] {
+    scroll-padding-bottom: 8rem;
+  }
+}
+
+/* A phone on its side, or a page at 400%: header and bar would leave no room for the options between them. */
+@media (max-height: 30rem) {
+  html[data-workspace='on'] {
+    scroll-padding-bottom: 1rem;
+  }
+
+  html[data-workspace='on'] body > header {
+    position: relative;
+  }
+
+  html[data-workspace='on'] .run-bar {
+    position: static;
+  }
+}
+
+/* Contrast themes of Windows remove backgrounds, which is how this design shows what is chosen. */
+@media (forced-colors: active) {
+  [role='option'][aria-selected='true'],
+  [role='toolbar'] [aria-pressed='true'],
+  label:has(> input[type='radio']:checked) {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  [aria-disabled='true'] {
+    color: GrayText;
+  }
+
+  [role='progressbar'] {
+    border: 1px solid CanvasText;
+  }
+
+  [role='progressbar'] > div {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }

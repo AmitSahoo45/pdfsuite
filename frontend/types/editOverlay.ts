@@ -39,6 +39,8 @@ export interface ImageOverlay extends OverlayBase {
     width: number;
     height: number;
     imageId: string;
+    /** Made in Sign PDF, so it is called a signature and not a picture. */
+    signature?: boolean;
 }
 
 export interface RectOverlay extends OverlayBase {
@@ -135,11 +137,6 @@ export interface EditImageBytes {
     bytes: Uint8Array;
 }
 
-export const EDIT_MAX_FILES = 1;
-export const EDIT_MAX_FILE_SIZE_MB = 25;
-export const EDIT_PAGE_MEMORY_WARNING = 80;
-export const EDIT_MAX_IMAGE_EDGE = 4096;
-export const EDIT_UNDO_CAP = 50;
 export const HIGHLIGHT_DEFAULT_COLOR = '#FDE047';
 export const HIGHLIGHT_DEFAULT_OPACITY = 0.4;
 export const WHITEOUT_DEFAULT_COLOR = '#FFFFFF';

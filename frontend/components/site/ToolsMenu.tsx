@@ -2,12 +2,13 @@ import Link from 'next/link';
 
 import ToolGlyph from '@/components/glyphs/ToolGlyph';
 import { TOOL_GROUPS, TOOLS, toolPath } from '@/constants/tools';
+import { tintWhite } from '@/lib/whiteStock';
 
 /** Every tool, grouped the way the home page groups them. */
 const ToolsMenu = ({ onNavigate }: { onNavigate: () => void }) => (
     <div className="grid gap-x-8 gap-y-7 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
         {TOOL_GROUPS.map((group) => (
-            <section key={group.id} data-stock={group.stock} aria-labelledby={`menu-${group.id}`}>
+            <section key={group.id} data-stock={group.stock} aria-labelledby={`menu-${group.id}`} className={tintWhite(group.stock)}>
                 <h2 id={`menu-${group.id}`} className="type-title inline-block rounded-sm bg-band px-2 py-1 text-[0.95rem] text-band-title">
                     {group.name}
                 </h2>

@@ -19,10 +19,21 @@ const CASES = {
         await button(page, 'Read the text');
         return page;
     },
+    'tool finder': async (browser) => {
+        const page = await open(browser, '');
+        await page.keyboard.down('Control');
+        await page.keyboard.press('k');
+        await page.keyboard.up('Control');
+        await page.waitForSelector('dialog[open]');
+        await page.keyboard.type('smaller');
+        await page.waitForFunction(() => document.querySelector('dialog [aria-selected=true]')?.textContent.startsWith('Compress PDF'));
+        await page.keyboard.press('Enter');
+        await goesTo(page, '/compress-pdf');
+        return page;
+    },
     'home search': async (browser) => {
         const page = await open(browser, '');
-        await page.keyboard.press('/');
-        await page.keyboard.type('smaller');
+        await page.type('#main input[type=search]', 'smaller');
         await page.waitForFunction(() => document.querySelector('#main li h2')?.textContent === 'Compress PDF');
         await page.keyboard.press('Enter');
         await goesTo(page, '/compress-pdf');

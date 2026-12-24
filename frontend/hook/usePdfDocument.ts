@@ -73,8 +73,11 @@ export const usePdfDocuments = (files: { id: string; blob: Blob }[]): Record<str
 /** Pages that are measured together. */
 const AT_ONCE = 25;
 
-/** Size of every page as it is shown, in points. Until a page was measured, it counts as large as the first one. */
-export const usePageSizes = (doc: PdfjsDocument | null): PageSize[] => {
+/**
+ * Size of every page as it is shown, in points. Until a page was measured, it counts as large as the first one.
+ * With `own` it is in the unit that the page counts in, which a few pages set for themselves. What is drawn on a page is saved in that unit.
+ */
+export const usePageSizes = (doc: PdfjsDocument | null, own = false): PageSize[] => {
     const [sizes, setSizes] = useState<PageSize[]>([]);
     useEffect(() => {
         let gone = false;
@@ -82,7 +85,8 @@ export const usePageSizes = (doc: PdfjsDocument | null): PageSize[] => {
         if (!doc) return;
         (async () => {
             const measure = async (index: number): Promise<PageSize> => {
-                const { width, height } = (await doc.getPage(index + 1)).getViewport({ scale: 1 });
+                const page = await doc.getPage(index + 1);
+                const { width, height } = page.getViewport({ scale: own ? 1 / page.userUnit : 1 });
                 return { width, height };
             };
             const first = await measure(0);
@@ -98,6 +102,6 @@ export const usePageSizes = (doc: PdfjsDocument | null): PageSize[] => {
             }
         })().catch(() => { /* the document was closed */ });
         return () => { gone = true; };
-    }, [doc]);
+    }, [doc, own]);
     return sizes;
 };

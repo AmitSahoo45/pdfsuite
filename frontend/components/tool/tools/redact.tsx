@@ -6,7 +6,9 @@ import Button from '@/components/ui/button';
 import { ColorField, TextArea, Toggle } from '@/components/ui/controls';
 import { TOOLS } from '@/constants/tools';
 import { usePageSizes, usePdfDocument } from '@/hook/usePdfDocument';
+import { boxAfter, middleSpot } from '@/lib/boxes';
 import { PATTERNS, findText, type PatternId, type TextMatch } from '@/lib/findText';
+import { focusSoon } from '@/lib/focusSoon';
 import { count } from '@/lib/format';
 import { uuid } from '@/lib/utils';
 import * as o from '@/service/operations/options';
@@ -72,32 +74,50 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
 
     if (file.status !== 'ready') return <FileGrid files={files} actions={actions} canAdd={false} />;
     const change = (id: string, frame: Partial<Box>) => onChange({ boxes: options.boxes.map((box) => (box.id === id ? { ...box, ...frame } : box)) });
-    const remove = (id: string) => { onChange({ boxes: options.boxes.filter((box) => box.id !== id) }); setSelected(null); };
+    const here = options.boxes.filter((box) => box.page === page);
+    const add = (frame: Omit<Box, 'id'>) => {
+        const id = uuid();
+        onChange({ boxes: [...options.boxes, { id, page, ...frame }] });
+        setSelected(id);
+        focusSoon(`[data-box="${id}"]`);
+    };
+    const keep = (boxes: Options['boxes'], next?: string) => {
+        onChange({ boxes });
+        setSelected(null);
+        focusSoon(next ? `[data-box="${next}"]` : '#add-box');
+    };
+    const remove = (id: string, next?: string) => keep(options.boxes.filter((box) => box.id !== id), next);
     return (
         <div>
             <PageSwitch page={page} total={doc?.numPages ?? file.pages ?? 1} onPage={(next) => { setPage(next); setSelected(null); }}>
-                {selected && <Button look="quiet" size="sm" className="text-on-band" onClick={() => remove(selected)}>Remove box</Button>}
-                <Button look="quiet" size="sm" className="text-on-band" onClick={() => onChange({ boxes: [...options.boxes, { id: uuid(), page, x: 0, y: 0, width: 1, height: 1 }] })}>Cover the page</Button>
-                {options.boxes.length > 0 && <Button look="quiet" size="sm" className="text-on-band" onClick={() => onChange({ boxes: [] })}>Clear boxes</Button>}
+                <Button id="add-box" look="quiet" size="sm" className="text-on-band" onClick={() => add(middleSpot(here, 0.4, 0.05))}>Add a box</Button>
+                <Button look="quiet" size="sm" className="text-on-band" onClick={() => add({ x: 0, y: 0, width: 1, height: 1 })}>Cover the page</Button>
+                {/* Not only while a box is selected: a new row of buttons would move the page away under the finger that takes hold of a box. */}
+                {options.boxes.length > 0 && <Button look="quiet" size="sm" className="text-on-band" disabled={!here.some(({ id }) => id === selected)} onClick={() => remove(selected!)}>Remove box</Button>}
+                {options.boxes.length > 0 && <Button look="quiet" size="sm" className="text-on-band" onClick={() => keep([])}>Clear boxes</Button>}
             </PageSwitch>
-            <p className="mb-3 text-on-band">Drag over what has to go, or let the search find it.</p>
+            <p className="mb-3 text-on-band">
+                Drag over what has to go, add a box, or let the search find it.
+                <span className="pointer-coarse:hidden"> Arrow keys move a box, and Shift with arrow keys changes its size.</span>
+            </p>
             <LargePage doc={doc} page={page} size={sizes[page]}>
                 {toCover(options.matches).filter((match) => match.page === page).map((match, index) => (
                     <span key={index} title={match.text} className="absolute opacity-80 outline-2 outline-[#b8102f]" style={{ background: options.color, left: `${match.x * 100}%`, top: `${match.y * 100}%`, width: `${match.width * 100}%`, height: `${match.height * 100}%` }} />
                 ))}
                 <BoxLayer
-                    boxes={options.boxes.filter((box) => box.page === page).map((box) => ({ ...box, color: options.color }))} selected={selected} onSelect={setSelected} onChange={change} onRemove={remove} label={() => 'Box to black out'} least={0.004}
-                    onDraw={(frame) => { if (frame.width > 0) { const id = uuid(); onChange({ boxes: [...options.boxes, { id, page, ...frame }] }); setSelected(id); } }}
+                    boxes={here.map((box, index) => ({ ...box, color: options.color, number: index + 1 }))} selected={selected} onSelect={setSelected} onChange={change} least={0.004}
+                    onDraw={(frame) => { if (frame.width > 0) add(frame); }} onRemove={(id) => remove(id, boxAfter(here, id))} label={(box) => `Box ${box.number} to black out`}
                 >
                     {(box) => <span className="pointer-events-none absolute inset-0 opacity-85" style={{ background: box.color }} />}
                 </BoxLayer>
             </LargePage>
             {pages.length > 0 && (
-                <div className="mt-4 flex flex-wrap items-center gap-1.5 text-on-band" aria-label="Pages with something to redact">
+                <div role="group" aria-label="Pages with something to redact" className="mt-4 flex flex-wrap items-center gap-1.5 text-on-band">
                     <span className="mr-1">Pages with boxes:</span>
-                    {pages.slice(0, 60).map(([index, places]) => (
-                        <button key={index} type="button" onClick={() => setPage(index)} aria-current={index === page} className="min-h-9 rounded-md bg-sheet px-2.5 text-ink aria-[current=true]:bg-action aria-[current=true]:text-on-action" title={count(places, 'place')}>{index + 1}</button>
-                    ))}
+                    {pages.slice(0, 60).map(([index, places]) => {
+                        const label = `Page ${index + 1}, ${count(places, 'place')}`;
+                        return <button key={index} type="button" onClick={() => setPage(index)} aria-current={index === page} aria-label={label} title={label} className="min-h-9 rounded-md bg-sheet px-2.5 text-ink aria-[current=true]:bg-action aria-[current=true]:text-on-action">{index + 1}</button>;
+                    })}
                 </div>
             )}
         </div>
@@ -113,8 +133,9 @@ const Panel = ({ options, onChange }: PanelProps<Options>) => (
                 <Toggle key={id} label={PATTERNS[id].label} checked={options.patterns.includes(id)} onChange={(on) => onChange({ patterns: on ? [...options.patterns, id] : options.patterns.filter((item) => item !== id) })} />
             ))}
         </fieldset>
-        <p aria-live="polite" className="font-semibold">
-            {options.matches === null ? 'Looking through the pages' : `${count(options.boxes.length + toCover(options.matches).length, 'place')} marked`}
+        {/* Empty during a search: the line under the button says so. */}
+        <p aria-live="polite" className="min-h-6 font-semibold">
+            {options.matches !== null && `${count(options.boxes.length + toCover(options.matches).length, 'place')} marked`}
             {inComments(options.matches) > 0 && `, ${count(inComments(options.matches), 'comment')} to remove`}
         </p>
         <Toggle label="Same capitals only" checked={options.matchCase} onChange={(matchCase) => onChange({ matchCase })} />

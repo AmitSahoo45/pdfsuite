@@ -2,25 +2,30 @@
 
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
 
+import { COLOUR_NAMES, type NamedColour } from '@/lib/colours';
 import { parsePageRanges } from '@/lib/splitUtils';
 import { cn } from '@/lib/utils';
 import type { NinePosition } from '@/service/operations/options';
 
 const inputClass = 'min-h-11 w-full rounded-md border-2 border-rule-strong bg-sheet px-3 text-ink placeholder:text-ink-faint hover:border-ink-faint focus:border-ink focus:outline-none aria-[invalid=true]:border-danger';
 
-export const Field = ({ label, hint, error, children, htmlFor }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string }) => (
+/** Ties the line under a field to it, so a screen reader reads both. */
+const noted = (id: string, note: unknown) => (note ? { 'aria-describedby': `${id}-note` } : {});
+
+/** `alert` is for an answer that came after a run. While someone types, the line under the main button says it at the next pause. */
+export const Field = ({ label, hint, error, alert = false, children, htmlFor }: { label: string; hint?: ReactNode; error?: string | null; alert?: boolean; children: ReactNode; htmlFor: string }) => (
     <div>
         <label htmlFor={htmlFor} className="mb-1.5 block font-semibold">{label}</label>
         {children}
-        {error ? <p role="alert" className="mt-1.5 text-[0.95rem] text-danger">{error}</p> : hint ? <p className="mt-1.5 text-[0.95rem] text-ink-soft">{hint}</p> : null}
+        {error ? <p id={`${htmlFor}-note`} role={alert ? 'alert' : undefined} className="mt-1.5 text-[0.95rem] text-danger">{error}</p> : hint ? <p id={`${htmlFor}-note`} className="mt-1.5 text-[0.95rem] text-ink-soft">{hint}</p> : null}
     </div>
 );
 
-export const TextField = ({ label, hint, error, value, onChange, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { label: string; hint?: ReactNode; error?: string | null; value: string; onChange: (value: string) => void }) => {
+export const TextField = ({ label, hint, error, alert, value, onChange, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> & { label: string; hint?: ReactNode; error?: string | null; alert?: boolean; value: string; onChange: (value: string) => void }) => {
     const id = useId();
     return (
-        <Field label={label} hint={hint} error={error} htmlFor={id}>
-            <input id={id} className={inputClass} value={value} aria-invalid={Boolean(error)} onChange={(event) => onChange(event.target.value)} {...props} />
+        <Field label={label} hint={hint} error={error} alert={alert} htmlFor={id}>
+            <input id={id} {...noted(id, error || hint)} className={inputClass} value={value} aria-invalid={Boolean(error)} onChange={(event) => onChange(event.target.value)} {...props} />
         </Field>
     );
 };
@@ -29,7 +34,7 @@ export const TextArea = ({ label, hint, value, onChange, rows = 3, placeholder }
     const id = useId();
     return (
         <Field label={label} hint={hint} htmlFor={id}>
-            <textarea id={id} rows={rows} placeholder={placeholder} className={cn(inputClass, 'py-2.5')} value={value} onChange={(event) => onChange(event.target.value)} />
+            <textarea id={id} {...noted(id, hint)} rows={rows} placeholder={placeholder} className={cn(inputClass, 'py-2.5')} value={value} onChange={(event) => onChange(event.target.value)} />
         </Field>
     );
 };
@@ -40,7 +45,7 @@ export const NumberField = ({ label, hint, value, onChange, min = 0, max = 9999,
         <Field label={label} hint={hint} htmlFor={id}>
             <div className="flex items-center gap-2">
                 <input
-                    id={id} type="number" inputMode="decimal" min={min} max={max} step={step} className={cn(inputClass, 'max-w-32')}
+                    id={id} {...noted(id, hint)} type="number" inputMode="decimal" min={min} max={max} step={step} className={cn(inputClass, 'max-w-32')}
                     value={Number.isFinite(value) ? value : ''}
                     onChange={(event) => onChange(event.target.value === '' ? Number.NaN : Number(event.target.value))}
                     onBlur={() => onChange(Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min)}
@@ -55,7 +60,7 @@ export const SelectField = <Value extends string>({ label, hint, value, onChange
     const id = useId();
     return (
         <Field label={label} hint={hint} htmlFor={id}>
-            <select id={id} className={cn(inputClass, 'pr-8')} value={value} onChange={(event) => onChange(event.target.value as Value)}>
+            <select id={id} {...noted(id, hint)} className={cn(inputClass, 'pr-8')} value={value} onChange={(event) => onChange(event.target.value as Value)}>
                 {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
         </Field>
@@ -96,9 +101,9 @@ export const Segmented = <Value extends string | number>({ label, value, onChang
     return (
         <fieldset>
             <legend className="mb-1.5 font-semibold">{label}</legend>
-            <div className="flex flex-wrap gap-1 rounded-md bg-well p-1">
+            <div className="flex flex-wrap gap-1.5 rounded-md bg-well p-1">
                 {options.map((option) => (
-                    <label key={option.value} title={option.title} className="flex min-h-9 flex-1 cursor-pointer items-center justify-center whitespace-nowrap rounded-sm px-3 text-center hover:bg-rule/50 has-[:checked]:bg-action has-[:checked]:font-semibold has-[:checked]:text-on-action has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ink">
+                    <label key={option.value} title={option.title} className="flex min-h-9 flex-1 cursor-pointer items-center justify-center whitespace-nowrap rounded-sm px-3 text-center hover:bg-rule/50 has-[:checked]:bg-action has-[:checked]:font-semibold has-[:checked]:text-on-action has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink pointer-coarse:min-h-11">
                         <input type="radio" name={name} value={option.value} className="sr-only" checked={option.value === value} onChange={() => onChange(option.value)} />
                         {option.label}
                     </label>
@@ -131,15 +136,15 @@ export const Slider = ({ label, value, onChange, min, max, step = 1, format = St
     );
 };
 
-export const ColorField = ({ label, value, onChange, presets = ['#000000', '#b8102f', '#001489', '#00603a', '#ffffff'] }: { label: string; value: string; onChange: (value: string) => void; presets?: string[] }) => {
+export const ColorField = ({ label, value, onChange, presets = ['#000000', '#b8102f', '#001489', '#00603a', '#ffffff'] }: { label: string; value: string; onChange: (value: string) => void; presets?: readonly NamedColour[] }) => {
     const id = useId();
     return (
         <Field label={label} htmlFor={id}>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
                 {presets.map((preset) => (
                     <button
-                        key={preset} type="button" aria-label={`Colour ${preset}`} aria-pressed={value.toLowerCase() === preset} onClick={() => onChange(preset)}
-                        className="size-9 rounded-full border-2 border-rule-strong aria-pressed:border-4 aria-pressed:border-ink" style={{ background: preset }}
+                        key={preset} type="button" aria-label={COLOUR_NAMES[preset]} title={COLOUR_NAMES[preset]} aria-pressed={value.toLowerCase() === preset} onClick={() => onChange(preset)}
+                        className="size-9 rounded-full border-2 border-rule-strong forced-color-adjust-none aria-pressed:border-4 aria-pressed:border-ink pointer-coarse:size-11" style={{ background: preset }}
                     />
                 ))}
                 <input id={id} type="color" value={value} onChange={(event) => onChange(event.target.value)} className="h-9 w-12 cursor-pointer rounded-md border-2 border-rule-strong bg-sheet p-0.5" />

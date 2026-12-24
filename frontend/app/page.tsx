@@ -37,10 +37,10 @@ const Home = () => (
     <>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, '\\u003c') }} />
 
-        <div className="mx-auto grid max-w-[92rem] items-center gap-x-10 gap-y-8 overflow-x-clip px-4 pb-9 pt-7 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:px-10 lg:pt-10">
+        <div className="mx-auto grid max-w-[92rem] items-center gap-x-10 gap-y-6 overflow-x-clip px-4 pb-9 pt-5 sm:gap-y-8 sm:px-6 sm:pt-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:px-10 lg:pt-10">
             <div>
-                <h1 className="type-display text-[clamp(2.8rem,6vw,5.6rem)]"><span className="block">Every PDF tool.</span> <span className="block">Your files stay put.</span></h1>
-                <p className="mt-6 max-w-[36rem] text-xl text-ink-soft">
+                <h1 className="type-display text-[clamp(2.4rem,6vw,5.6rem)]"><span className="block">Every PDF tool.</span> <span className="block">Your files stay put.</span></h1>
+                <p className="mt-4 max-w-[36rem] text-lg text-ink-soft sm:mt-6 sm:text-xl">
                     Merge, shrink, convert, edit and sign PDFs right in your browser. Free, with no account and no daily limit.
                 </p>
             </div>
@@ -60,7 +60,7 @@ const Home = () => (
             <ul className="mt-9 grid gap-5 lg:grid-cols-3">
                 {WORKFLOW_PRESETS.map((preset) => (
                     <li key={preset.id}>
-                        <Link href={`/workflows?start=${preset.id}`} className="glyph-host flex h-full flex-col bg-sheet hover:bg-well">
+                        <Link href={`/workflows?start=${preset.id}#steps`} className="glyph-host flex h-full flex-col bg-sheet hover:bg-well">
                             <span className="flex">
                                 {preset.steps.map(({ id }) => (
                                     <span key={id} data-stock={getToolGroup(id).stock} className="flex flex-1 items-center justify-center bg-band py-5"><ToolGlyph id={id} className="h-16 w-20" /></span>

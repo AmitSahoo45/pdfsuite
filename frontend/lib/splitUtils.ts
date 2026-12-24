@@ -12,7 +12,7 @@ const rangeTokenPattern = /^(\d+)(?:-(\d+))?$/;
 export const parsePageRanges = (input: string, maxPages: number): ParsedPageRanges => {
     const raw = input.trim();
     if (!raw)
-        return { ok: false, error: 'Please provide at least one page or range.' };
+        return { ok: false, error: 'Write the pages, for example 1, 3-5.' };
 
     const tokens = raw
         .split(',')
@@ -20,29 +20,26 @@ export const parsePageRanges = (input: string, maxPages: number): ParsedPageRang
         .filter(Boolean);
 
     if (tokens.length === 0)
-        return { ok: false, error: 'Please provide at least one page or range.' };
+        return { ok: false, error: 'Write the pages, for example 1, 3-5.' };
 
     const ranges: PageRange[] = [];
 
     for (const token of tokens) {
         const match = token.match(rangeTokenPattern);
         if (!match)
-            return { ok: false, error: `Invalid token "${token}". Use formats like 1, 3-5.` };
+            return { ok: false, error: `"${token}" is not a page. Write pages like 1, 3-5.` };
 
         const start = Number(match[1]);
         const end = match[2] ? Number(match[2]) : start;
 
         if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < 1)
-            return { ok: false, error: `Invalid token "${token}". Pages must be positive integers.` };
+            return { ok: false, error: 'The first page is 1.' };
 
         if (start > end)
-            return { ok: false, error: `Invalid token "${token}". Range start must be <= end.` };
+            return { ok: false, error: `Write ${token} the other way round: ${end}-${start}.` };
 
         if (end > maxPages)
-            return {
-                ok: false,
-                error: `Range "${token}" exceeds page count (${maxPages}).`,
-            };
+            return { ok: false, error: `There is no page ${end}. The last one is ${maxPages}.` };
 
         ranges.push({ start, end });
     }

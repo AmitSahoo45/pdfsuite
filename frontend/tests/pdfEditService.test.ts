@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { flattenEditedPdf } from '@/service/pdfEditService';
 import { ProcessingAbortError } from '@/service/processing';
-import type { OverlayObject, PageLayout, TextOverlay, WhiteoutOverlay } from '@/types/editOverlay';
+import type { ArrowOverlay, InkOverlay, OverlayObject, PageLayout, TextOverlay, WhiteoutOverlay } from '@/types/editOverlay';
 
 const loadTestFonts = async () => {
     const root = process.cwd();
@@ -280,6 +280,40 @@ describe('pdfEditService text shaping', () => {
         expect(states?.entries()).toHaveLength(1);
         expect(doc.context.lookup(state, PDFDict).lookup(PDFName.of('ca'))?.toString()).toBe('0.4');
         expect(readPageContent(doc)).toContain(`${name} gs`);
+    });
+
+    describe('lines that can be seen through', () => {
+        const pen = { pageIndex: 0, rotation: 0, opacity: 0.4, stroke: '#ff0000', strokeWidth: 12 };
+        const ink: InkOverlay = { ...pen, id: 'ink-1', kind: 'ink', points: [{ x: 100, y: 100 }, { x: 150, y: 120 }, { x: 200, y: 90 }, { x: 240, y: 160 }] };
+        const arrow: ArrowOverlay = { ...pen, id: 'arrow-1', kind: 'arrow', x1: 100, y1: 300, x2: 300, y2: 300 };
+
+        const draw = async (overlay: OverlayObject) => {
+            const { bytes } = await flattenEditedPdf({ sourceBytes: await createSourcePdf(1), overlays: [overlay], images: {}, pageLayouts: [letterLayout()], originalFilename: 'sample.pdf' });
+            const doc = await PDFDocument.load(bytes);
+            const operators = readPageContent(doc).split('\n').map((line) => line.trim().split(' ').at(-1));
+            const states = doc.getPages()[0].node.Resources()?.lookup(PDFName.of('ExtGState'), PDFDict).values() ?? [];
+            return { content: readPageContent(doc), count: (name: string) => operators.filter((operator) => operator === name).length, opacity: states.map((state) => doc.context.lookup(state, PDFDict).get(PDFName.of('CA'))?.toString()) };
+        };
+
+        it('draws a drawing with one stroke, so it is not darker where its pieces meet', async () => {
+            const { content, count, opacity } = await draw(ink);
+            expect([count('m'), count('l'), count('S')]).toEqual([1, 3, 1]);
+            expect(opacity).toEqual(['0.4']);
+            expect(content).toContain('100 692 m');
+            expect(content).toContain('240 632 l');
+        });
+
+        it('draws an arrow together with its head', async () => {
+            const { content, count } = await draw(arrow);
+            expect([count('m'), count('l'), count('S')]).toEqual([2, 3, 1]);
+            expect(content.match(/^300 492 l$/gm)).toHaveLength(2);
+        });
+
+        it('leaves a dot for a tap', async () => {
+            const { content, count } = await draw({ ...ink, points: [{ x: 50, y: 60 }, { x: 50, y: 60 }] });
+            expect(content).toMatch(/^1 J$/m);
+            expect([count('m'), count('l'), count('S')]).toEqual([1, 1, 1]);
+        });
     });
 });
 

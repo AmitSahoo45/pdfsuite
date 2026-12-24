@@ -64,7 +64,7 @@ const NameField = ({ file, name, onName }: { file: ResultFile; name: string; onN
         <span className="flex min-w-0 items-baseline rounded-md border-2 border-transparent px-1.5 hover:border-rule-strong focus-within:border-ink">
             <input
                 aria-label="File name" value={name} spellCheck={false} onChange={(event) => onName(event.target.value)}
-                className="field-sizing-content min-w-16 max-w-full truncate bg-transparent py-1 font-semibold focus:outline-none"
+                className="field-sizing-content min-w-6 max-w-full truncate bg-transparent py-1 font-semibold focus:outline-none"
             />
             <span className="shrink-0 text-ink-soft">{extension}</span>
         </span>
@@ -162,7 +162,7 @@ const ResultView = ({ tool, run, onAgain, onRestart, children, childrenFirst = f
                                             <NameField file={file} name={names[index]} onName={(name) => setNames((all) => all.map((old, at) => (at === index ? name : old)))} />
                                             <span className="block px-2 text-[0.95rem] text-ink-soft">{formatBytes(file.size)}</span>
                                         </span>
-                                        <a href={file.url} download={file.filename} aria-label={`Download ${file.filename}`} title="Download" className={cn(buttonClass('quiet'), 'px-3')}><Download className="size-5" aria-hidden="true" /></a>
+                                        <a href={file.url} download={file.filename} aria-label={`Download ${file.filename}`} title="Download" className={cn(buttonClass('quiet'), 'px-3 -outline-offset-3')}><Download className="size-5" aria-hidden="true" /></a>
                                     </li>
                                 ))}
                             </ul>

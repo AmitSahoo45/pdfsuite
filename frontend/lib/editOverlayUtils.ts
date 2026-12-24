@@ -1,5 +1,5 @@
 import { rotateAround, type Point } from '@/lib/editCoords';
-import type { OverlayObject } from '@/types/editOverlay';
+import type { EllipseOverlay, ImageOverlay, OverlayObject, RectOverlay } from '@/types/editOverlay';
 
 export interface OverlayBounds {
     x: number;
@@ -7,6 +7,14 @@ export interface OverlayBounds {
     width: number;
     height: number;
 }
+
+export interface PageArea {
+    width: number;
+    height: number;
+}
+
+/** The shortest side an item can be given, in points. */
+const LEAST = 8;
 
 export const cloneOverlays = (overlays: OverlayObject[]): OverlayObject[] =>
     overlays.map((overlay) => {
@@ -141,7 +149,36 @@ export const moveOverlay = (overlay: OverlayObject, dx: number, dy: number): Ove
     };
 };
 
+/** The area an item covers, also when it is turned. */
+const coveredArea = (overlay: OverlayObject): OverlayBounds => {
+    const { x, y, width, height } = getOverlayBounds(overlay);
+    const angle = (overlay.rotation * Math.PI) / 180;
+    const [across, up] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+    const [wide, high] = [(width * across) + (height * up), (width * up) + (height * across)];
+    return { x: x + ((width - wide) / 2), y: y + ((height - high) / 2), width: wide, height: high };
+};
+
+/** The same place on a page of another size: what stands in a corner stands in that corner there, and never beside the page. */
+export const onPageOf = (overlay: OverlayObject, from: PageArea, to: PageArea): OverlayObject => {
+    if (from.width === to.width && from.height === to.height) return overlay;
+    const { x, y, width, height } = coveredArea(overlay);
+    const shift = (at: number, size: number, before: number, after: number) => {
+        const share = before > size ? Math.min(1, Math.max(0, at / (before - size))) : 0;
+        return (share * Math.max(0, after - size)) - at;
+    };
+    return moveOverlay(overlay, shift(x, width, from.width, to.width), shift(y, height, from.height, to.height));
+};
+
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+/** The size of a picture in another scale. Only its longer side has to keep the shortest length, because many signatures are flat. */
+const scaledSize = ({ width, height }: ImageOverlay, scale: number): PageArea => {
+    const used = Math.max(scale, LEAST / Math.max(width, height));
+    return { width: width * used, height: height * used };
+};
+
+/** Makes the longer side of a picture this much longer, and the other one to match. */
+export const growPicture = (picture: ImageOverlay, by: number): ImageOverlay => ({ ...picture, ...scaledSize(picture, 1 + (by / Math.max(picture.width, picture.height))) });
 
 export const resizeOverlay = (
     overlay: OverlayObject,
@@ -149,32 +186,66 @@ export const resizeOverlay = (
     dx: number,
     dy: number
 ): OverlayObject => {
-    if (overlay.kind === 'line' || overlay.kind === 'arrow' || overlay.kind === 'ink')
+    if (overlay.kind === 'ink')
         return moveOverlay(overlay, dx, dy);
+    // A line has two handles: "nw" is its start and any other its end.
+    if (overlay.kind === 'line' || overlay.kind === 'arrow')
+        return handle === 'nw'
+            ? { ...overlay, x1: overlay.x1 + dx, y1: overlay.y1 + dy }
+            : { ...overlay, x2: overlay.x2 + dx, y2: overlay.y2 + dy };
 
-    let { x, y, width, height } = overlay;
+    const wide = overlay.width + (handle.includes('w') ? -dx : handle.includes('e') ? dx : 0);
+    const high = overlay.height + (handle.includes('n') ? -dy : handle.includes('s') ? dy : 0);
+    // A corner keeps the shape of a picture. Fingers have only the corners, and a signature should not get squeezed.
+    const { width, height } = overlay.kind === 'image' && handle.length === 2
+        // The size whose corner comes nearest to the pointer. With the average of both sides a flat picture would jump.
+        ? scaledSize(overlay, ((wide * overlay.width) + (high * overlay.height)) / ((overlay.width ** 2) + (overlay.height ** 2)))
+        : { width: wide === overlay.width ? wide : Math.max(LEAST, wide), height: high === overlay.height ? high : Math.max(LEAST, high) };
+    return {
+        ...overlay,
+        x: handle.includes('w') ? overlay.x + overlay.width - width : overlay.x,
+        y: handle.includes('n') ? overlay.y + overlay.height - height : overlay.y,
+        width,
+        height,
+    };
+};
 
-    if (handle.includes('w')) {
-        const nextWidth = width - dx;
-        if (nextWidth >= 8) {
-            x += dx;
-            width = nextWidth;
-        }
-    } else if (handle.includes('e')) {
-        width = Math.max(8, width + dx);
-    }
+/** Where a handle can be grabbed. It reaches further out than in, so the middle of a small item stays free for moving it. */
+export const handleArea = ({ x, y, width, height }: OverlayBounds, handle: ResizeHandle, reach: number): OverlayBounds => {
+    const along = (start: number, size: number, first: boolean, last: boolean): [number, number] => {
+        const inside = Math.min(reach, size / 4);
+        const at = first ? start : last ? start + size : start + (size / 2);
+        const before = first ? reach : inside;
+        return [at - before, before + (last ? reach : inside)];
+    };
+    const [left, wide] = along(x, width, handle.includes('w'), handle.includes('e'));
+    const [top, high] = along(y, height, handle.includes('n'), handle.includes('s'));
+    return { x: left, y: top, width: wide, height: high };
+};
 
-    if (handle.includes('n')) {
-        const nextHeight = height - dy;
-        if (nextHeight >= 8) {
-            y += dy;
-            height = nextHeight;
-        }
-    } else if (handle.includes('s')) {
-        height = Math.max(8, height + dy);
-    }
+/** The size of an item with another width. A picture keeps its shape. */
+export const withWidth = ({ kind, width: old, height }: ImageOverlay | RectOverlay | EllipseOverlay, width: number): { width: number; height: number } =>
+    ({ width, height: kind === 'image' ? (height * width) / old : height });
 
-    return { ...overlay, x, y, width, height };
+const NAMES: Record<OverlayObject['kind'], string> = { text: 'Text', image: 'Picture', rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', ink: 'Drawing', highlight: 'Highlight', whiteout: 'White-out' };
+
+export const overlayName = (overlay: OverlayObject): string => (overlay.kind === 'image' && overlay.signature ? 'Signature' : NAMES[overlay.kind]);
+
+/** What the arrow keys do together with Alt. A drawing cannot change its size. */
+const altKeys = ({ kind }: OverlayObject): string | null => (kind === 'ink' ? null : kind === 'line' || kind === 'arrow' ? 'move its end' : 'change its size');
+
+/** The keys that work on an item, for people who see its settings. */
+export const overlayHelp = (overlay: OverlayObject): string => {
+    const alt = altKeys(overlay);
+    return `Arrow keys move it${alt ? `, with Alt they ${alt}` : ''}.`;
+};
+
+/** What an item on the page is, and which keys work on it. */
+export const overlayLabel = (overlay: OverlayObject): string => {
+    const alt = altKeys(overlay);
+    const text = overlay.kind === 'text' ? overlay.content.replace(/\s+/g, ' ').trim() : '';
+    const name = `${overlayName(overlay)}${text ? `: ${text.length > 60 ? `${text.slice(0, 60)}...` : text}` : ''}`;
+    return `${name}. Enter ${overlay.kind === 'text' ? 'changes it' : 'goes to its settings'}, arrow keys move it, ${alt ? `Alt and arrow keys ${alt}, ` : ''}Delete removes it.`;
 };
 
 export const hexToRgb = (hex: string): { r: number; g: number; b: number } => {
