@@ -11,6 +11,7 @@ import { TOOLS, toolPath } from '@/constants/tools';
 import type { FinishedRun, ResultFile } from '@/hook/useToolRun';
 import { isAccepted } from '@/lib/accepts';
 import { revokeBlobUrl } from '@/lib/blobUrls';
+import { createLimit } from '@/lib/createLimit';
 import { count, formatBytes } from '@/lib/format';
 import { setHandoff } from '@/lib/handoff';
 import { drawPdfPreview } from '@/lib/pdfPreview';
@@ -28,14 +29,18 @@ const saveBlob = (blob: Blob, name: string) => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
+/** A split can end in 60 rows, and each one opens its file. */
+const inTurn = createLimit(3);
+
 const usePreview = (file: ResultFile, edge: number): string | null => {
     const [url, setUrl] = useState<string | null>(file.mimeType.startsWith('image/') && file.mimeType !== 'image/jp2' ? file.url : null);
     useEffect(() => {
         if (file.mimeType !== 'application/pdf') return;
         let gone = false;
         let made: string | null = null;
-        drawPdfPreview(file.blob, edge).then(({ preview }) => {
-            made = preview;
+        inTurn(async () => {
+            if (gone) return;
+            made = (await drawPdfPreview(file.blob, edge)).preview;
             if (gone) revokeBlobUrl(made);
             else setUrl(made);
         }).catch(() => { /* a file with a password has no preview */ });
@@ -99,10 +104,8 @@ const ResultView = ({ tool, run, onAgain, onRestart, children, childrenFirst = f
     const saveAll = async () => {
         setZipping(true);
         try {
-            const { createZipBlob } = await import('@/service/zipService');
-            const { uniqueNames } = await import('@/lib/uniqueNames');
-            const entries = await Promise.all(uniqueNames(files).map(async (file) => ({ filename: file.filename, data: new Uint8Array(await file.blob.arrayBuffer()) })));
-            saveBlob(createZipBlob(entries), `${tool.slug}.zip`);
+            const [{ zipBlobs }, { uniqueNames }] = await Promise.all([import('@/service/zipService'), import('@/lib/uniqueNames')]);
+            saveBlob(await zipBlobs(uniqueNames(files)), `${tool.slug}.zip`);
         } catch {
             toast.error('The ZIP could not be made. Download the files one by one.');
         } finally {
@@ -138,7 +141,7 @@ const ResultView = ({ tool, run, onAgain, onRestart, children, childrenFirst = f
 
                     {single && first ? (
                         <div className="mt-6 flex flex-col gap-6 sm:flex-row sm:items-center">
-                            <div className="flex h-60 shrink-0 items-center justify-center bg-well p-4 sm:w-56"><Preview file={first} edge={640} className="max-h-full max-w-full" /></div>
+                            <div className="flex h-60 shrink-0 items-center justify-center bg-well p-4 sm:w-56"><Preview file={run.files[0]} edge={640} className="max-h-full max-w-full" /></div>
                             <div className="min-w-0 space-y-4">
                                 <div className="-ml-2"><NameField file={first} name={names[0]} onName={(name) => setNames([name])} /></div>
                                 <p className="text-ink-soft">{formatBytes(first.size)}</p>
@@ -153,7 +156,7 @@ const ResultView = ({ tool, run, onAgain, onRestart, children, childrenFirst = f
                             <Button size="lg" className="mt-6" onClick={saveAll} disabled={zipping}><FileArchive className="size-5" aria-hidden="true" />{zipping ? 'Packing' : 'Download all as ZIP'}</Button>
                             <ul className="mt-5 divide-y divide-rule">
                                 {files.slice(0, ROW_LIMIT).map((file, index) => (
-                                    <li key={file.url} className="flex items-center gap-3 py-2.5 [content-visibility:auto]">
+                                    <li key={file.url} className="flex items-center gap-3 py-2.5 [contain-intrinsic-size:auto_4.75rem] [content-visibility:auto]">
                                         <span className="flex size-14 shrink-0 items-center justify-center bg-well p-1"><Preview file={run.files[index]} edge={120} className="max-h-full max-w-full" /></span>
                                         <span className="min-w-0 flex-1">
                                             <NameField file={file} name={names[index]} onName={(name) => setNames((all) => all.map((old, at) => (at === index ? name : old)))} />

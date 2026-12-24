@@ -79,6 +79,20 @@ describe('compress', () => {
         expect(only(outputs).length).toBeLessThanOrEqual(40 * 1024);
     });
 
+    it('needs only a few tries for a target size', async () => {
+        const source = await photoPdf();
+        const tries = new Set<string>();
+        const context = { onProgress: ({ label }: { label: string }) => { if (label.includes(', try ')) tries.add(label); } };
+        const sizeAt = async (targetKilobytes: number) => only((await compress.run([asFile(source)], { level: 'balanced', targetKilobytes }, context)).outputs).length;
+        const small = await sizeAt(40);
+        // A target that nothing reaches gives the smallest file there is.
+        expect(await sizeAt(1)).toBeLessThan(small);
+        expect(tries.size).toBeLessThanOrEqual(4);
+        tries.clear();
+        expect(await sizeAt(100_000)).toBe(source.length);
+        expect(tries.size).toBe(0);
+    });
+
     it('never returns a larger file', async () => {
         const source = await makePdf(['tiny']);
         const { outputs } = await compress.run([asFile(source)], compress.DEFAULT_COMPRESS_OPTIONS, quiet);

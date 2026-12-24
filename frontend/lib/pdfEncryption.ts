@@ -7,6 +7,7 @@ import {
     PDFObjectParser,
     PDFRef,
     PDFStream,
+    ParseSpeeds,
 } from 'pdf-lib';
 
 // pdf-lib cannot decrypt. Loading a protected PDF with `ignoreEncryption` and saving it again
@@ -172,7 +173,9 @@ export const loadUnprotectedPdf = async (data: Uint8Array | ArrayBuffer): Promis
     if (readTrailerEncryption(bytes) === true)
         throw new ProtectedPdfError();
 
-    const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    // pdf-lib rests after every 100 objects to keep a page responsive. In a worker that only adds seconds to a long file.
+    const parseSpeed = typeof document === 'undefined' ? ParseSpeeds.Fastest : ParseSpeeds.Slow;
+    const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true, parseSpeed });
     if (pdfDoc.isEncrypted)
         throw new ProtectedPdfError();
     return pdfDoc;

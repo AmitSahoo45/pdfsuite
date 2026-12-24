@@ -10,7 +10,9 @@ import { isConnectionProblem } from '@/lib/connection';
 import { createLimit } from '@/lib/createLimit';
 import { saveCode } from '@/lib/offline';
 import { drawPdfPreview } from '@/lib/pdfPreview';
+import { runOperation } from '@/lib/runOperation';
 import { uuid } from '@/lib/utils';
+import type { UnlockOptions } from '@/service/operations/options';
 import type { ToolDefinition } from '@/types/tool';
 import type { FileActions, ToolFile } from '@/types/workspace';
 
@@ -18,6 +20,9 @@ const OFFLINE: Partial<ToolFile> = { status: 'broken', problem: 'The part that r
 
 /** Reading happens in one worker and drawing on the page, so a few files at once finish sooner. 2 and 4 were no faster on a desktop. */
 const AT_ONCE = 3;
+
+/** pdf.js needs all of a file at once, so only one file of this size is open at a time. */
+const LARGE = 50 * 1_048_576;
 
 const inspect = async (file: File): Promise<Partial<ToolFile>> => {
     if (file.size === 0) return { status: 'broken', problem: 'This file is empty.' };
@@ -38,6 +43,7 @@ const inspect = async (file: File): Promise<Partial<ToolFile>> => {
     } catch (error) {
         if (error instanceof Error && error.name === 'PasswordException') return { status: 'locked' };
         if (isConnectionProblem(error)) return OFFLINE;
+        if (error instanceof RangeError || (error instanceof DOMException && error.name === 'NotReadableError')) return { status: 'broken', problem: 'This device could not read the file. Close other tabs, then add it again.' };
         return { status: 'broken', problem: 'This PDF is damaged. Repair PDF may be able to save it.' };
     }
 };
@@ -53,6 +59,7 @@ export const useToolFiles = (tool: Pick<ToolDefinition, 'accept' | 'maxFiles' | 
     const [files, setFiles] = useState<ToolFile[]>([]);
     const current = useRef<ToolFile[]>([]);
     const inTurn = useRef(createLimit(AT_ONCE));
+    const alone = useRef(createLimit(1));
     const ascending = useRef(true);
 
     const update = useCallback((change: (files: ToolFile[]) => ToolFile[]) => {
@@ -92,9 +99,11 @@ export const useToolFiles = (tool: Pick<ToolDefinition, 'accept' | 'maxFiles' | 
             if (single) list.forEach((file) => revokeBlobUrl(file.preview));
             return single ? added : [...list, ...added];
         });
-        const reading = added.map((file) => inTurn.current(async () => {
+        const read = (file: ToolFile) => inTurn.current(async () => {
             if (current.current.some(({ id }) => id === file.id)) patch(file.id, await inspect(file.blob));
-        }).catch(() => patch(file.id, { status: 'broken', problem: 'This file could not be read.' })));
+        });
+        const reading = added.map((file) => (file.size > LARGE ? alone.current(() => read(file)) : read(file))
+            .catch(() => patch(file.id, { status: 'broken', problem: 'This file could not be read.' })));
         // Not before, because the files come first.
         void Promise.all(reading).then(saveCode);
     }, [patch, tool, update]);
@@ -112,9 +121,8 @@ export const useToolFiles = (tool: Pick<ToolDefinition, 'accept' | 'maxFiles' | 
         const file = current.current.find((entry) => entry.id === id);
         if (!file) return false;
         try {
-            const { decryptPdf } = await import('@/service/operations/unlock');
-            const bytes = await decryptPdf(new Uint8Array(await file.blob.arrayBuffer()), password);
-            const blob = new File([bytes as BlobPart], file.name, { type: 'application/pdf' });
+            const { outputs: [output] } = await runOperation('unlock', [{ name: file.name, blob: file.blob }], { passwords: [password] } satisfies UnlockOptions, { onProgress: () => { /* the card shows that it is busy */ } });
+            const blob = new File([output.bytes as BlobPart], file.name, { type: 'application/pdf' });
             const { pages, preview } = await drawPdfPreview(blob);
             revokeBlobUrl(file.preview);
             patch(id, { blob, pages, preview, status: 'ready', problem: undefined, password: '' });

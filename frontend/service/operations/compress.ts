@@ -226,10 +226,16 @@ export const run: Operation<CompressOptions> = async (files, options, context) =
         if (options.targetKilobytes) {
             const target = options.targetKilobytes * 1024;
             best = source;
-            for (let step = 0; step < LADDER.length && best.length > target; step += 1) {
-                report(step / LADDER.length, `Compressing ${file.name}, try ${step + 1}`);
-                const attempt = await compressBytes(source, LADDER[step], context.signal);
-                if (attempt.length < best.length) best = attempt;
+            // Halves the ladder with each try: gentler after one that fits, harsher after one that does not.
+            let [gentle, harsh] = [0, source.length > target ? LADDER.length - 1 : -1];
+            for (let attempt = 1; gentle <= harsh; attempt += 1) {
+                const step = Math.floor((gentle + harsh) / 2);
+                report((attempt - 1) / 4, `Compressing ${file.name}, try ${attempt}`);
+                const smaller = await compressBytes(source, LADDER[step], context.signal);
+                const fits = smaller.length <= target;
+                if (fits || smaller.length < best.length) best = smaller;
+                if (fits) harsh = step - 1;
+                else gentle = step + 1;
             }
             if (best.length > target)
                 notes.push(`${file.name} cannot go below ${formatBytes(best.length)} without losing text. What is left is mostly fonts and drawings.`);
