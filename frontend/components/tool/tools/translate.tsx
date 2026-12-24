@@ -13,7 +13,7 @@ import { CLOUD_LIMIT, type TranslationOptions } from '@/types/ai';
 import type { PanelProps, ToolUi } from '@/types/workspace';
 
 import ToolWorkspace from '../ToolWorkspace';
-import { EnginePicker, readDocumentText, type EngineOptions } from './engine';
+import { CLOUD, EnginePicker, readDocumentText, type EngineOptions } from './engine';
 
 interface Options extends EngineOptions {
     /** Empty until it was found out or chosen. */
@@ -30,14 +30,16 @@ const Panel = ({ options, onChange, files }: PanelProps<Options>) => {
     const file = files.find(({ status }) => status === 'ready');
     const { source, target } = options;
 
+    // Once for each file. The panel comes back after a run, and then the choices of the visitor stay.
+    const isNew = source === '';
     useEffect(() => {
         const own = navigator.language.split('-')[0];
-        if (LANGUAGES.some(({ code }) => code === own)) onChange({ target: own });
-    }, [onChange]);
+        if (isNew && LANGUAGES.some(({ code }) => code === own)) onChange({ target: own });
+    }, [isNew, onChange]);
     const blob = file?.blob;
     const name = file?.name ?? '';
     useEffect(() => {
-        if (!blob) return;
+        if (!blob || !isNew) return;
         let gone = false;
         readDocumentText({ name, blob }).then(({ segments }) => {
             if (gone) return;
@@ -46,7 +48,7 @@ const Panel = ({ options, onChange, files }: PanelProps<Options>) => {
             onChange({ source: guess ?? 'en', ...(guess && guess === own ? { target: guess === 'en' ? 'hi' : 'en' } : {}) });
         }).catch((error: Error) => { if (!gone) setProblem(error.message); });
         return () => { gone = true; };
-    }, [blob, name, onChange]);
+    }, [blob, isNew, name, onChange]);
     useEffect(() => {
         if (!source) return;
         let gone = false;
@@ -79,7 +81,7 @@ const ui: ToolUi<Options> = {
     problem: (_files, { engine, source, target }) => {
         if (!source) return 'Reading the document.';
         if (source === target) return 'The document is already in this language.';
-        return engine === undefined ? 'Checking this browser.' : engine === null ? 'This browser cannot translate this pair of languages.' : null;
+        return engine === undefined ? 'Checking this browser.' : engine === null ? (CLOUD ? 'Choose where the AI should run.' : 'This browser cannot translate this pair of languages.') : null;
     },
     Panel,
     run: async ([file], { engine, source, target, output }, context) => {
@@ -95,6 +97,7 @@ const ui: ToolUi<Options> = {
         const result = await runOperation('write-translation', [file], { texts: done.texts, target, output } satisfies TranslationOptions, context);
         const warnings = [
             ...(done.cutAt ? [`This document is very long. From page ${done.cutAt} on it was not translated. Split it and translate the rest separately.`] : []),
+            ...(done.stopped ? [`The cloud stopped before the end: ${done.stopped}`] : []),
             ...(done.missing > 0 ? [`${done.missing} ${done.missing === 1 ? 'piece' : 'pieces'} of text could not be translated and stayed as they were.`] : []),
             'An AI made this translation. Have a person check anything that matters.',
         ];

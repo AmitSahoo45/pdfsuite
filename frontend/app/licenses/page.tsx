@@ -28,7 +28,7 @@ const ENGINES: Part[] = [
 
 const LIBRARIES: Part[] = [
     { name: 'Next.js and React', license: 'MIT', url: 'https://nextjs.org/', use: 'The website itself' },
-    { name: 'AI SDK', license: 'Apache 2.0', url: 'https://ai-sdk.dev/', use: 'Summaries and translations in the cloud' },
+    { name: 'Anthropic SDK', license: 'Apache 2.0', url: 'https://github.com/anthropics/anthropic-sdk-typescript', use: 'Summaries and translations in the cloud' },
     { name: 'docx', license: 'MIT', url: 'https://github.com/dolanmiu/docx', use: 'Writes Word files' },
     { name: 'PptxGenJS', license: 'MIT', url: 'https://github.com/gitbrent/PptxGenJS', use: 'Writes PowerPoint files' },
     { name: 'JSZip', license: 'MIT', url: 'https://github.com/Stuk/jszip', use: 'Writes ZIP and Excel files' },

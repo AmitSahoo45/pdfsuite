@@ -18,7 +18,7 @@ import type { PanelProps, ToolFile, ToolUi } from '@/types/workspace';
 import { useWidth } from '../PageBoard';
 import PageCanvas from '../PageCanvas';
 import ToolWorkspace from '../ToolWorkspace';
-import { EnginePicker, readDocumentText, type EngineOptions } from './engine';
+import { CLOUD, EnginePicker, readDocumentText, type EngineOptions } from './engine';
 
 interface Options extends EngineOptions {
     source: string | null;
@@ -109,7 +109,7 @@ const Details = ({ details, files }: { details: unknown; files: ToolFile[] }) =>
 const ui: ToolUi<Options> = {
     defaults: { engine: undefined, source: null, length: 'medium', language: 'same' },
     action: (_files, { engine }) => (engine === 'cloud' ? 'Send the text and summarize' : 'Summarize PDF'),
-    problem: (_files, { engine }) => (engine === undefined ? 'Checking this browser.' : engine === null ? 'This browser has no AI for this document.' : null),
+    problem: (_files, { engine }) => (engine === undefined ? 'Checking this browser.' : engine === null ? (CLOUD ? 'Choose where the AI should run.' : 'This browser has no AI for this document.') : null),
     Panel,
     Details,
     detailsFirst: true,

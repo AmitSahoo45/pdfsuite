@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 
 import { ChoiceList } from '@/components/ui/controls';
+import { KEPT_BY_ANTHROPIC } from '@/constants/cloud';
 import { runOperation } from '@/lib/runOperation';
 import type { DocumentText, Engine } from '@/types/ai';
 import type { OperationContext, OperationFile } from '@/types/operation';
@@ -24,13 +25,13 @@ export const readDocumentText = (file: OperationFile, context: OperationContext 
 };
 
 /** Known since the site was built. The key itself stays on the server. */
-const CLOUD = process.env.CLOUD_AI === 'on';
+export const CLOUD = process.env.CLOUD_AI === 'on';
 
 export interface EngineOptions {
-    /** Null when nothing here can do the work, undefined while that is being found out. */
+    /** Null when the visitor has to choose, or when nothing here can do the work. Undefined while that is being found out. */
     engine: Engine | null | undefined;
-    /** Whether the visitor chose the engine. Otherwise it follows what the browser can do. */
-    picked?: boolean;
+    /** What the visitor chose, or saw chosen: this device never turns into the cloud by itself. */
+    picked?: Engine;
 }
 
 interface EnginePickerProps {
@@ -46,13 +47,19 @@ interface EnginePickerProps {
     limit: number;
 }
 
+const engineFor = (picked: Engine | undefined, device: boolean | null): Engine | null | undefined => {
+    if (picked === 'cloud' && CLOUD) return 'cloud';
+    if (device === null) return undefined;
+    if (device) return 'device';
+    return CLOUD && picked !== 'device' ? 'cloud' : null;
+};
+
 /** Shows where the work can happen. Someone who does not choose gets this device when it can do it. */
 export const EnginePicker = ({ options: { engine, picked }, onChange, device, download, needs, limit }: EnginePickerProps) => {
-    const best = device === null ? undefined : device ? 'device' : CLOUD ? 'cloud' : null;
-    const keeps = picked && (engine === 'device' ? device : CLOUD);
+    const next = engineFor(picked, device);
     useEffect(() => {
-        if (!keeps && (engine !== best || picked)) onChange({ engine: best, picked: false });
-    }, [best, engine, keeps, onChange, picked]);
+        if (engine !== next) onChange({ engine: next, ...(next === 'device' ? { picked: next } : {}) });
+    }, [engine, next, onChange]);
 
     if (!CLOUD && device === null) return <p className="text-ink-soft" role="status">Checking whether this browser has its own AI. The first time that can take a minute.</p>;
     if (!CLOUD && !device) return (
@@ -63,10 +70,10 @@ export const EnginePicker = ({ options: { engine, picked }, onChange, device, do
     );
     return (
         <ChoiceList
-            label="Where should the AI run?" value={engine ?? ''} onChange={(value) => onChange({ engine: value as Engine, picked: true })}
+            label="Where should the AI run?" value={engine ?? ''} onChange={(value) => onChange({ engine: value as Engine, picked: value as Engine })}
             options={[
                 { value: 'device', label: 'On this device', disabled: !device, hint: device ? `Nothing is sent. ${download}` : device === null ? 'Checking this browser. The first time that can take a minute.' : `This browser cannot do this. ${needs}` },
-                ...(CLOUD ? [{ value: 'cloud', label: 'In the cloud, with Claude', hint: `Better results. The text of up to ${Math.round(limit / 2500)} pages goes through our server to Anthropic, the maker of Claude. The file and its pictures stay here. We keep nothing. Anthropic does not train on the text and normally deletes it within 30 days.` }] : []),
+                ...(CLOUD ? [{ value: 'cloud', label: 'In the cloud, with Claude', hint: `Better results. The text of up to ${Math.round(limit / 2500)} pages goes through our server to Anthropic, the maker of Claude. The file and its pictures stay here. We keep nothing. ${KEPT_BY_ANTHROPIC}` }] : []),
             ]}
         />
     );

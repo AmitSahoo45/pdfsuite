@@ -1,3 +1,4 @@
+import { KEPT_BY_ANTHROPIC } from '@/constants/cloud';
 import type { ToolDefinition } from '@/types/tool';
 
 import { ACCEPT_PDF } from './accept';
@@ -24,7 +25,7 @@ export const translateTool: ToolDefinition = {
     faqs: [
         {
             question: 'Does my document leave my device?',
-            answer: 'Not when the translator in your browser does the work. If you use Claude in the cloud, the text goes through our server to Anthropic, the company that makes Claude, after you press “Send the text”. The file and its pictures stay here. We keep nothing. Anthropic does not train on the text and normally deletes it within 30 days.',
+            answer: `Not when the translator in your browser does the work. If you use Claude in the cloud, the text goes through our server to Anthropic, the company that makes Claude, after you press “Send the text”. The file and its pictures stay here. We keep nothing. ${KEPT_BY_ANTHROPIC}`,
         },
         {
             question: 'How can my browser do this by itself?',
