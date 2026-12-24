@@ -8,6 +8,7 @@ import { officeFont } from '@/lib/fontNames';
 import { cropFigures } from '@/lib/pdfFigures';
 import { openPdfjs } from '@/lib/pdfjs';
 import { blocksOf, joinRuns, readLayout, textOfRuns, withoutMarker } from '@/lib/pdfLayout';
+import { readRunningText, shareRunningText, type RunningLine, type SectionLines, type Span } from '@/lib/runningText';
 import { throwIfAborted } from '@/service/processing';
 import type { Box, FigureBlock, LayoutBlock, PageContent, ParagraphBlock, TableBlock, TextRun } from '@/types/pdfLayout';
 import type { Operation } from '@/types/operation';
@@ -31,7 +32,8 @@ const textColor = (color: string, fill?: string): string | undefined => {
     return !fill && (red * 0.3) + (green * 0.59) + (blue * 0.11) > 200 ? undefined : color.slice(1);
 };
 
-const wordRuns = (runs: TextRun[], fill?: string, pageNumber?: number): WordRun[] => {
+/** `numbers` says where the page number stands in the joined text. */
+const wordRuns = (runs: TextRun[], fill?: string, numbers: Span[] = []): WordRun[] => {
     const main = Math.max(...runs.map((run) => run.style.size));
     const pieces = joinRuns(runs).map(({ text, run }, index) => {
         const neighbour = runs[index - 1] ?? runs[index + 1];
@@ -39,19 +41,29 @@ const wordRuns = (runs: TextRun[], fill?: string, pageNumber?: number): WordRun[
         const small = run.style.size < main * 0.8 && offset > 0.8 && offset < main * 0.6;
         return { text, run, rise: small ? (run.baseline < neighbour.baseline ? 'super' as const : 'sub' as const) : null };
     });
-    return pieces.map(({ text, run, rise }) => new WordRun({
-        ...(pageNumber && new RegExp(`(^|\\D)${pageNumber}(\\D|$)`).test(text)
-            ? { children: [text.slice(0, text.search(new RegExp(`(?<!\\d)${pageNumber}(?!\\d)`))), PageNumber.CURRENT, text.slice(text.search(new RegExp(`(?<!\\d)${pageNumber}(?!\\d)`)) + String(pageNumber).length)] }
-            : { text }),
-        font: officeFont(run.style.font, run.style.mono),
-        size: Math.max(2, Math.round((rise ? main : run.style.size) * 2)),
-        bold: run.style.bold || undefined,
-        italics: run.style.italic || undefined,
-        color: textColor(run.style.color, fill),
-        superScript: rise === 'super' || undefined,
-        subScript: rise === 'sub' || undefined,
-        rightToLeft: RTL.test(text) || undefined,
-    }));
+    let end = 0;
+    return pieces.map(({ text, run, rise }) => {
+        const begin = end;
+        end += text.length;
+        // Word fills in the number. When its digits are spread over several runs, the first one gets it.
+        const children: string[] = [];
+        let from = begin;
+        for (const [first, last] of numbers.filter((number) => number[0] < end && number[1] > begin)) {
+            children.push(text.slice(from - begin, Math.max(0, first - begin)), ...(first >= begin ? [PageNumber.CURRENT] : []));
+            from = Math.min(last, end);
+        }
+        return new WordRun({
+            ...(children.length === 0 ? { text } : { children: [...children, text.slice(from - begin)] }),
+            font: officeFont(run.style.font, run.style.mono),
+            size: Math.max(2, Math.round((rise ? main : run.style.size) * 2)),
+            bold: run.style.bold || undefined,
+            italics: run.style.italic || undefined,
+            color: textColor(run.style.color, fill),
+            superScript: rise === 'super' || undefined,
+            subScript: rise === 'sub' || undefined,
+            rightToLeft: RTL.test(text) || undefined,
+        });
+    });
 };
 
 const pitchOf = (block: ParagraphBlock): number => {
@@ -59,7 +71,7 @@ const pitchOf = (block: ParagraphBlock): number => {
     return rows.length > 1 ? (rows[rows.length - 1] - rows[0]) / (rows.length - 1) : block.size * 1.2;
 };
 
-const wordParagraph = (block: ParagraphBlock, column: Box, above: number | null, pageBreakBefore: boolean, pageNumber?: number): Paragraph => {
+const wordParagraph = (block: ParagraphBlock, column: Box, above: number | null, pageBreakBefore: boolean, numbers?: Span[]): Paragraph => {
     const pitch = pitchOf(block);
     const rtl = RTL.test(textOfRuns(block.runs));
     const indent = Math.max(0, block.box.left - column.left);
@@ -67,7 +79,7 @@ const wordParagraph = (block: ParagraphBlock, column: Box, above: number | null,
     const hanging = block.list && second ? Math.max(0, second.left - first.left) : 0;
     const firstLine = !block.list && second && block.align !== 'center' && first.left - second.left > 3 ? first.left - second.left : 0;
     return new Paragraph({
-        children: wordRuns(block.list && !block.list.ordered ? withoutMarker(block) : block.runs, block.fill, pageNumber),
+        children: wordRuns(block.list && !block.list.ordered ? withoutMarker(block) : block.runs, block.fill, numbers),
         shading: block.fill ? { type: ShadingType.CLEAR, fill: block.fill.slice(1), color: 'auto' } : undefined,
         heading: block.heading ? LEVELS[block.heading - 1] : undefined,
         // A right-to-left paragraph starts at the right, which Word calls "start".
@@ -146,13 +158,17 @@ const areaOf = (blocks: LayoutBlock[]): Box => ({
 });
 
 export const buildWord = async (pages: PageContent[], options: PdfToWordOptions, figuresOf: (page: PageContent) => Promise<Map<FigureBlock, AnyCanvas>>, title: string): Promise<Uint8Array> => {
-    const sections: { properties: ISectionOptions['properties']; key: string; children: FileChild[]; page: PageContent }[] = [];
+    const sections: { properties: ISectionOptions['properties']; key: string; children: FileChild[]; lines: SectionLines }[] = [];
+    const flow = options.layout === 'flow' ? shareRunningText(pages) : null;
+    const running = flow ? [] : readRunningText(pages);
+    /** The number Word gives the page by counting on. */
+    let counted = 0;
     // One set of margins for the whole document keeps consecutive pages in one section.
     const filled = pages.filter((page) => blocksOf(page).length > 0);
     const areas = filled.map((page) => areaOf(blocksOf(page)));
     const margin = (values: number[], limit: number) => Math.max(14, Math.min(limit, ...values.filter(Number.isFinite)));
 
-    for (const page of pages) {
+    for (const [index, page] of pages.entries()) {
         const same = filled.map((other, index) => ({ other, area: areas[index] })).filter(({ other }) => Math.abs(other.width - page.width) < 2 && Math.abs(other.height - page.height) < 2);
         const left = margin(same.map(({ area }) => area.left), 90);
         const right = margin(same.map(({ other, area }) => other.width - area.right), 90);
@@ -161,21 +177,31 @@ export const buildWord = async (pages: PageContent[], options: PdfToWordOptions,
         const figures = options.images ? await figuresOf(page) : new Map<FigureBlock, AnyCanvas>();
         let above: number | null = null;
         let firstOnPage = true;
+        const { lines, number } = running[index] ?? { lines: [], number: 0 };
+        counted += 1;
+        const recount = lines.some((line) => line.numbers.length > 0) && number !== counted;
+        if (recount) counted = number;
 
-        const bands = options.layout === 'flow' ? [{ columns: [blocksOf(page)] }] : page.bands;
+        const bands = flow ? [{ columns: [flow.blocks[index]] }] : page.bands;
         for (const band of bands.length > 0 ? bands : [{ columns: [[]] }]) {
             const columns = band.columns.filter((blocks) => blocks.length > 0);
             const count = Math.max(1, columns.length);
             const boxes = columns.map(areaOf);
-            const key = [Math.round(page.width), Math.round(page.height), count, ...(count > 1 ? boxes.map((box) => Math.round(box.left / 12)) : [])].join('|');
+            // A section has one header and one footer, so a page with other ones starts a new section.
+            const key = [Math.round(page.width), Math.round(page.height), count, ...(count > 1 ? boxes.map((box) => Math.round(box.left / 12)) : []), ...lines.map((line) => line.key)].join('|');
             let section = sections[sections.length - 1];
-            const fresh = !section || section.key !== key || count > 1;
+            const fresh = !section || section.key !== key || count > 1 || (recount && firstOnPage);
             if (fresh) {
+                const start = !flow ? (recount && firstOnPage ? number : undefined) : !section && flow.start !== 1 ? flow.start : undefined;
                 section = {
-                    key, page, children: [],
+                    key, children: [],
+                    // Only the first page of the file can lack the header of the others.
+                    lines: flow ? { ...flow.lines, first: section ? undefined : flow.lines.first } : { main: lines },
                     properties: {
-                        type: firstOnPage && options.layout === 'pages' ? SectionType.NEXT_PAGE : SectionType.CONTINUOUS,
+                        type: firstOnPage && !flow ? SectionType.NEXT_PAGE : SectionType.CONTINUOUS,
+                        titlePage: !section && flow?.lines.first ? true : undefined,
                         page: {
+                            pageNumbers: start === undefined ? undefined : { start },
                             size: { width: twips(page.width), height: twips(page.height) },
                             margin: { left: twips(left), right: twips(right), top: twips(top), bottom: twips(bottom), header: twips(Math.min(top, 24)), footer: twips(Math.min(bottom, 24)) },
                         },
@@ -190,14 +216,12 @@ export const buildWord = async (pages: PageContent[], options: PdfToWordOptions,
                 };
                 sections.push(section);
             }
-            const breaks = !fresh && firstOnPage && options.layout === 'pages';
-            for (let index = 0; index < columns.length; index += 1) {
-                const column = count > 1 ? boxes[index] : { left, right: page.width - right, top, bottom: page.height };
-                if (index > 0) above = null;
-                if (index > 0) section.children.push(new Paragraph({ children: [new ColumnBreak()], spacing: { line: 20, lineRule: LineRuleType.EXACT } }));
-                for (let at = 0; at < columns[index].length; at += 1) {
-                    const block = columns[index][at];
-                    const pageBreak = breaks && index === 0 && at === 0;
+            let pageBreak = !fresh && firstOnPage && !flow;
+            for (let columnIndex = 0; columnIndex < columns.length; columnIndex += 1) {
+                const column = count > 1 ? boxes[columnIndex] : { left, right: page.width - right, top, bottom: page.height };
+                if (columnIndex > 0) above = null;
+                if (columnIndex > 0) section.children.push(new Paragraph({ children: [new ColumnBreak()], spacing: { line: 20, lineRule: LineRuleType.EXACT } }));
+                for (const block of columns[columnIndex]) {
                     if (block.kind === 'paragraph') {
                         section.children.push(wordParagraph(block, column, above, pageBreak));
                     } else if (block.kind === 'table') {
@@ -208,28 +232,42 @@ export const buildWord = async (pages: PageContent[], options: PdfToWordOptions,
                         section.children.push(await wordFigure(block, figures.get(block)!, column, above, pageBreak));
                     }
                     above = block.box.bottom;
+                    // A picture that is left out hands the page break on.
+                    pageBreak &&= block.kind === 'figure' && !figures.has(block);
                 }
             }
+            // An empty page still counts, and still shows its header.
+            if (pageBreak || section.children.length === 0) section.children.push(new Paragraph({ children: [], pageBreakBefore: pageBreak }));
             firstOnPage = false;
         }
     }
 
-    const running = (blocks: ParagraphBlock[], page: PageContent) => {
-        const box = { left: 0, right: page.width, top: 0, bottom: page.height };
-        return blocks.map((block) => wordParagraph({ ...block, align: Math.abs(block.box.left + block.box.right - page.width) < 20 ? 'center' : block.align }, box, null, false, page.pageIndex + 1));
+    const paragraphs = (lines: RunningLine[]) => {
+        // Without a header of its own, a section would show the one of the section before.
+        if (lines.length === 0) return [new Paragraph({ children: [], spacing: { line: 20, lineRule: LineRuleType.EXACT } })];
+        return lines.map(({ block, width, numbers }) => wordParagraph(
+            { ...block, align: Math.abs(block.box.left + block.box.right - width) < 20 ? 'center' : block.align },
+            { left: 0, right: width, top: 0, bottom: block.box.bottom }, null, false, numbers,
+        ));
+    };
+    const partsOf = <T,>(area: 'header' | 'footer', { main, even, first }: SectionLines, make: (children: Paragraph[]) => T) => {
+        if (!sections.some(({ lines }) => Object.values(lines).flat().some((line) => line?.area === area))) return undefined;
+        const part = (lines?: RunningLine[]) => lines && make(paragraphs(lines.filter((line) => line.area === area)));
+        return { default: part(main), even: part(even), first: part(first) };
     };
     const document = new Document({
         title, creator: 'PDFSuite',
+        evenAndOddHeaderAndFooters: Boolean(flow?.lines.even),
         styles: {
             default: {
                 document: { run: { font: 'Arial', size: 22 }, paragraph: { spacing: { after: 0 } } },
                 ...Object.fromEntries([1, 2, 3, 4].map((level) => [`heading${level}`, { run: { color: '000000' }, paragraph: { spacing: { before: 0, after: 0 } } }])),
             },
         },
-        sections: sections.map(({ properties, children, page }) => ({
+        sections: sections.map(({ properties, children, lines }) => ({
             properties, children,
-            headers: page.header.length > 0 ? { default: new Header({ children: running(page.header, page) }) } : undefined,
-            footers: page.footer.length > 0 ? { default: new Footer({ children: running(page.footer, page) }) } : undefined,
+            headers: partsOf('header', lines, (content) => new Header({ children: content })),
+            footers: partsOf('footer', lines, (content) => new Footer({ children: content })),
         })),
     });
     return new Uint8Array(await (await Packer.toBlob(document)).arrayBuffer());

@@ -213,6 +213,8 @@ const readRuns = async (page: PdfjsPage, base: Matrix, marks: PageMarks): Promis
     const fonts = new Map<string, Omit<TextStyle, 'size' | 'color'>>();
     const runs: TextRun[] = [];
     const rotated: TextRun[] = [];
+    // pdf.js leaves the unit of the page out of the length of a text.
+    const unit = Math.hypot(base[0], base[1]);
     let at = 0;
 
     for (const item of content.items) {
@@ -229,6 +231,7 @@ const readRuns = async (page: PdfjsPage, base: Matrix, marks: PageMarks): Promis
             }
         }
         const matrix = multiply(base, item.transform);
+        const length = item.width * unit;
         const size = Math.hypot(matrix[2], matrix[3]) || item.height;
         if (!item.str.trim() || size < 0.5) continue;
         if (!fonts.has(item.fontName)) fonts.set(item.fontName, readFont(page, item.fontName));
@@ -240,14 +243,14 @@ const readRuns = async (page: PdfjsPage, base: Matrix, marks: PageMarks): Promis
         const run: TextRun = {
             text,
             style: { ...fonts.get(item.fontName)!, size: Math.round(size * 10) / 10, color },
-            baseline: matrix[5], left: matrix[4], right: matrix[4] + item.width, top: matrix[5] - rise, bottom: matrix[5] + drop,
+            baseline: matrix[5], left: matrix[4], right: matrix[4] + length, top: matrix[5] - rise, bottom: matrix[5] + drop,
         };
         const angle = Math.atan2(matrix[1], matrix[0]);
         if (Math.abs(angle) < 0.05) {
             runs.push(run);
             continue;
         }
-        const [endX, endY] = [matrix[4] + (Math.cos(angle) * item.width), matrix[5] + (Math.sin(angle) * item.width)];
+        const [endX, endY] = [matrix[4] + (Math.cos(angle) * length), matrix[5] + (Math.sin(angle) * length)];
         rotated.push({
             ...run, angle: (angle * 180) / Math.PI,
             left: Math.min(matrix[4], endX) - (size / 2), right: Math.max(matrix[4], endX) + (size / 2),
@@ -758,6 +761,9 @@ const isBold = (line: TextLine): boolean => {
     return line.runs.reduce((sum, run) => sum + (run.style.bold ? run.text.length : 0), 0) > total * 0.8;
 };
 
+/** Type that is this much larger than the text is a heading. */
+export const LARGER = 1.14;
+
 const buildParagraphs = (lines: TextLine[], column: Box, body: number): ParagraphBlock[] => {
     const rows = rowsOf(lines);
     const pitches = rows.slice(1).map((row, index) => row[0].baseline - rows[index][0].baseline).filter((gap) => gap > 0 && gap < body * 2.2);
@@ -801,10 +807,10 @@ const buildParagraphs = (lines: TextLine[], column: Box, body: number): Paragrap
 
         const bold = own.every(isBold);
         // "1. Introduction" in bold is a heading with its number, not a list item.
-        const numbered = list?.ordered && own.length <= 2 && (size > body * 1.14 || (bold && size >= body)) && /\p{Lu}/u.test(text);
+        const numbered = list?.ordered && own.length <= 2 && (size > body * LARGER || (bold && size >= body)) && /\p{Lu}/u.test(text);
         const mark = numbered ? null : list;
         const short = text.length < 160 && own.length <= 3 && !/[.,;]$/.test(text);
-        const heading = !mark && short && /\p{L}/u.test(text) && (size > body * 1.14 || (bold && size >= body * 0.98 && own.length <= 2 && text.length < 90)) ? 1 : 0;
+        const heading = !mark && short && /\p{L}/u.test(text) && (size > body * LARGER || (bold && size >= body * 0.98 && own.length <= 2 && text.length < 90)) ? 1 : 0;
         return { kind: 'paragraph', box, runs, lines: own, align, heading, list: mark, size };
     });
 };
@@ -926,13 +932,19 @@ export const readPage = async (page: PdfjsPage, pageIndex: number): Promise<Page
     };
 };
 
+/** A line with nothing but the page number, such as "7", "- 7 -" or "Page 7 of 12". */
+export const PAGE_NUMBER_LINE = /^(?:page\s*)?[-–]?\s*(\d{1,4})\s*[-–]?(?:\s*(?:of|\/)\s*\d{1,4})?$/i;
+
 const signature = (block: ParagraphBlock): string => textOfRuns(block.runs).replace(/\d+/g, '#').toLowerCase();
+
+/** The paragraphs of the text at the top and bottom edge of a page, where headers and footers stand. */
+export const edgeParagraphs = (page: PageContent): ParagraphBlock[] => blocksOf(page)
+    .filter((block): block is ParagraphBlock => block.kind === 'paragraph' && (block.box.bottom < page.height * 0.1 || block.box.top > page.height * 0.9));
 
 /** Text that returns at the same height on most pages is a running header or footer. */
 const liftRunningText = (pages: PageContent[]) => {
     const seen = new Map<string, Set<number>>();
-    const candidates = pages.map((page) => page.bands.flatMap((band) => band.columns.flat())
-        .filter((block): block is ParagraphBlock => block.kind === 'paragraph' && (block.box.bottom < page.height * 0.1 || block.box.top > page.height * 0.9)));
+    const candidates = pages.map(edgeParagraphs);
     const keyOf = (page: PageContent, block: ParagraphBlock) => `${signature(block)}|${block.box.top < page.height / 2 ? 'top' : 'bottom'}`;
     candidates.forEach((blocks, index) => blocks.forEach((block) => {
         const key = keyOf(pages[index], block);
@@ -941,8 +953,7 @@ const liftRunningText = (pages: PageContent[]) => {
     candidates.forEach((blocks, index) => {
         const page = pages[index];
         for (const block of blocks) {
-            const number = /^(page\s*)?[-–]?\s*\d{1,4}\s*[-–]?(\s*(of|\/)\s*\d{1,4})?$/i.test(textOfRuns(block.runs));
-            if (!number && seen.get(keyOf(page, block))!.size < Math.max(3, pages.length * 0.4)) continue;
+            if (!PAGE_NUMBER_LINE.test(textOfRuns(block.runs)) && seen.get(keyOf(page, block))!.size < Math.max(3, pages.length * 0.4)) continue;
             page.bands.forEach((band) => { band.columns = band.columns.map((column) => column.filter((other) => other !== block)); });
             (block.box.top < page.height / 2 ? page.header : page.footer).push({ ...block, heading: 0 });
         }
@@ -951,9 +962,8 @@ const liftRunningText = (pages: PageContent[]) => {
 };
 
 /** Larger type is a higher heading; bold text in body size comes last. */
-const rankHeadings = (pages: PageContent[]) => {
-    const headings = pages.flatMap((page) => page.bands.flatMap((band) => band.columns.flat()))
-        .filter((block): block is ParagraphBlock => block.kind === 'paragraph' && block.heading > 0);
+export const rankHeadings = (blocks: LayoutBlock[]) => {
+    const headings = blocks.filter((block): block is ParagraphBlock => block.kind === 'paragraph' && block.heading > 0);
     const sizes = [...new Set(headings.map((block) => Math.round(block.size)))].sort((a, b) => b - a);
     for (const block of headings) block.heading = Math.min(4, sizes.indexOf(Math.round(block.size)) + 1);
 };
@@ -967,7 +977,7 @@ export const readLayout = async (doc: PdfjsDocument, pageIndices: number[], onPa
         page.cleanup();
     }
     liftRunningText(pages);
-    rankHeadings(pages);
+    rankHeadings(pages.flatMap(blocksOf));
     return pages;
 };
 

@@ -1,8 +1,9 @@
-import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFNumber, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 
 import { findText } from '@/lib/findText';
 import { openPdfjs } from '@/lib/pdfjs';
+import { readPage } from '@/lib/pdfLayout';
 import * as ocr from '@/service/operations/ocr';
 import * as redact from '@/service/operations/redact';
 
@@ -49,6 +50,22 @@ const search = async (bytes: Uint8Array, options: Parameters<typeof findText>[1]
     await doc.destroy();
     return found.map((match) => match.text);
 };
+
+describe('readPage', () => {
+    it('measures text in points when the page counts in a larger unit', async () => {
+        const source = await PDFDocument.create();
+        const font = await source.embedFont(StandardFonts.Helvetica);
+        const page = source.addPage([300, 400]);
+        page.node.set(PDFName.of('UserUnit'), PDFNumber.of(2));
+        page.drawText('The harbour opens at eight', { x: 30, y: 350, size: 8, font });
+        const doc = await openPdfjs(await source.save());
+        const { width, lines: [line] } = await readPage(await doc.getPage(1), 0);
+        expect(width).toBe(600);
+        expect(line.left).toBeCloseTo(60, 1);
+        expect(line.right - line.left).toBeCloseTo(font.widthOfTextAtSize('The harbour opens at eight', 16), 0);
+        await doc.destroy();
+    });
+});
 
 describe('findText', () => {
     it('finds personal data and leaves other numbers', async () => {
