@@ -24,15 +24,15 @@ export const redactTool: ToolDefinition = {
     faqs: [
         {
             question: 'Can someone uncover the text again?',
-            answer: 'No. Pages with a box are saved as new pictures with the box already in them, and the covered text is left out of the file. We then search the result again, and nothing is saved if a searched word is still there.',
+            answer: 'No. Pages with a box are saved as new pictures with the box already in them, and the covered text is left out of the file. We then look through the pages, form answers, links and comments of the result again. If a searched word turns up, or text under a box, nothing is saved.',
         },
         {
             question: 'Can I still search the rest of the page?',
-            answer: 'Yes. The words you did not cover stay searchable and can be copied.',
+            answer: 'Yes. The words you did not cover stay searchable and can be copied. Form fields, links and text that runs sideways or downwards only stay as part of the picture.',
         },
         {
             question: 'What else is removed?',
-            answer: 'Title, author, comments, attachments and other hidden data, unless you turn that off. Always read through the result before you send it.',
+            answer: 'Title, author, comments, attachments and other hidden data, unless you turn that off. A digital signature goes as well, because it no longer fits the changed file. Its picture stays on the page unless you cover it. Always read through the result before you send it.',
         },
     ],
     next: ['protect', 'compress', 'compare'],

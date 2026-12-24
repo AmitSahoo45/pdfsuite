@@ -5,6 +5,7 @@ import { ENGINES, assetBase, runsInNode } from '@/lib/engineAssets';
 import { addInvisibleWords, type PlacedWord } from '@/lib/invisibleText';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { openPdfjs, renderPdfjsPage } from '@/lib/pdfjs';
+import { savePdf } from '@/lib/savePdf';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
 
@@ -21,7 +22,7 @@ export interface RecognizedPage {
 
 type TesseractWorker = import('tesseract.js').Worker;
 
-const startWorker = async (languages: OcrLanguage[], onStart: (fraction: number) => void): Promise<TesseractWorker> => {
+const startWorker = async (languages: OcrLanguage[]): Promise<TesseractWorker> => {
     const { createWorker } = await import('tesseract.js');
     return createWorker(languages, 1, {
         ...(runsInNode ? {} : { workerPath: assetBase(`${ENGINES.tesseract}/worker.min.js`), corePath: assetBase(`${ENGINES.tesseract}/core/`), workerBlobURL: false }),
@@ -29,7 +30,6 @@ const startWorker = async (languages: OcrLanguage[], onStart: (fraction: number)
         // The browser keeps the packed file already; Tesseract would add an unpacked copy.
         cacheMethod: 'none',
         gzip: true,
-        logger: ({ status, progress }) => { if (status.startsWith('loading')) onStart(progress); },
     });
 };
 
@@ -38,7 +38,7 @@ const languageNames = (languages: OcrLanguage[]) => languages.map((code) => OCR_
 export const run: Operation<OcrOptions> = async (files, options, context) => {
     if (options.languages.length === 0) throw new Error('Choose the language of the document first.');
     const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-    const workers: TesseractWorker[] = [];
+    const workers: Promise<TesseractWorker>[] = [];
     let confidence = 0;
     let read = 0;
     let skipped = 0;
@@ -61,20 +61,24 @@ export const run: Operation<OcrOptions> = async (files, options, context) => {
 
                 const pages = new Map<number, RecognizedPage>();
                 const wanted = Math.max(1, Math.min(todo.length, cores >= 8 ? 3 : cores >= 4 ? 2 : 1));
-                while (todo.length > 0 && workers.length < wanted) {
-                    report(0, `Getting ready to read ${languageNames(options.languages)}`);
-                    workers.push(await startWorker(options.languages, () => { }));
-                }
+                if (todo.length > 0 && workers.length === 0) report(0, `Getting ready to read ${languageNames(options.languages)}`);
 
                 let next = 0;
                 let done = 0;
-                await Promise.all(workers.slice(0, wanted).map(async (worker) => {
+                await Promise.all(Array.from({ length: wanted }, async (_, lane) => {
+                    // One at a time, so that the files are fetched once. The first starts to read while the next gets ready.
+                    if (lane > 0) await workers[lane - 1];
                     while (next < todo.length) {
+                        workers[lane] ??= startWorker(options.languages);
+                        const worker = await workers[lane];
+                        // The other lanes may have read the last page by now.
+                        if (next >= todo.length) break;
                         throwIfAborted(context.signal);
                         const index = todo[next];
                         next += 1;
                         const page = await source.getPage(index + 1);
-                        const { canvas, scale } = await renderPdfjsPage(page, { scale: 300 / 72 });
+                        const { canvas, scale: shown } = await renderPdfjsPage(page, { scale: 300 / 72 });
+                        const scale = shown * page.userUnit;
                         const image = await encodeCanvas(canvas, 'image/png');
                         releaseCanvas(canvas);
                         const { data } = await worker.recognize(runsInNode ? Buffer.from(image) as never : new Blob([image as BlobPart], { type: 'image/png' }), {}, { blocks: true, text: true });
@@ -100,7 +104,7 @@ export const run: Operation<OcrOptions> = async (files, options, context) => {
                 const doc: PDFDocument = await loadUnprotectedPdf(bytes);
                 const layouts = pageLayoutsOf(doc);
                 for (const [index, { words }] of pages) addInvisibleWords(doc, doc.getPage(index), layouts[index], words);
-                return pdfOutput(file.name, 'searchable', await doc.save({ updateFieldAppearances: false }));
+                return pdfOutput(file.name, 'searchable', await savePdf(doc, { updateFieldAppearances: false }));
             } finally {
                 await source.destroy();
             }
@@ -117,6 +121,7 @@ export const run: Operation<OcrOptions> = async (files, options, context) => {
             facts: [{ label: 'Pages read', value: String(read) }, ...(read > 0 ? [{ label: 'Reading certainty', value: `${average}%` }] : [])],
         };
     } finally {
-        await Promise.all(workers.map((worker) => worker.terminate()));
+        // One that is still getting ready ends as soon as it is.
+        await Promise.all(workers.map((worker) => worker.then((ready) => ready.terminate(), () => { })));
     }
 };

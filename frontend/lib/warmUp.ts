@@ -2,14 +2,14 @@ import type { JobId } from '@/types/operation';
 import type { ToolDefinition, ToolId } from '@/types/tool';
 
 import { savesData } from './offline';
-import { loadCanvas, loadReader, loadScanner, loadTextLines } from './reader';
+import { loadCanvas, loadFormReader, loadLetters, loadReader, loadScanner, loadTextLines } from './reader';
 import { warmOperation } from './runOperation';
 
 /** The first job of tools that are not a job themselves. */
 const FIRST_JOB: Partial<Record<ToolId, JobId>> = { summarize: 'document-text', translate: 'document-text' };
 
 /** What a screen needs besides pages. */
-const EXTRA: Partial<Record<ToolId, () => Promise<unknown>>> = { edit: loadTextLines, 'scan-to-pdf': loadScanner };
+const EXTRA: Partial<Record<ToolId, () => Promise<unknown>>> = { edit: loadTextLines, forms: loadFormReader, redact: loadLetters, 'scan-to-pdf': loadScanner };
 
 const quietly = (work: (Promise<unknown> | undefined)[]) => { void Promise.all(work).catch(() => { /* fetched again when it is needed, with a message if that fails too */ }); };
 

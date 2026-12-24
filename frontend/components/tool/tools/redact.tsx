@@ -6,7 +6,7 @@ import Button from '@/components/ui/button';
 import { ColorField, TextArea, Toggle } from '@/components/ui/controls';
 import { TOOLS } from '@/constants/tools';
 import { usePageSizes, usePdfDocument } from '@/hook/usePdfDocument';
-import { PATTERNS, type PatternId, type TextMatch } from '@/lib/findText';
+import { PATTERNS, findText, type PatternId, type TextMatch } from '@/lib/findText';
 import { count } from '@/lib/format';
 import { uuid } from '@/lib/utils';
 import * as o from '@/service/operations/options';
@@ -24,6 +24,10 @@ interface Options extends Omit<o.RedactOptions, 'areas' | 'terms'> {
     matches: TextMatch[] | null;
 }
 
+/** Nothing is painted over a comment. It is taken out of the file. */
+const toCover = (matches: TextMatch[] | null) => (matches ?? []).filter(({ comment }) => !comment);
+const inComments = (matches: TextMatch[] | null) => (matches ?? []).length - toCover(matches).length;
+
 const termsOf = (search: string) => search.split('\n').map((line) => line.trim()).filter(Boolean);
 
 const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
@@ -34,21 +38,22 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
     const [selected, setSelected] = useState<string | null>(null);
     const { search, patterns, matchCase, wholeWords } = options;
     const patternKey = patterns.join(',');
+    const looking = termsOf(search).length + patterns.length > 0;
+    const { doc: reader, failed } = usePdfDocument(looking && file.status === 'ready' ? file.blob : null, true);
 
     useEffect(() => {
-        if (!doc) return;
+        if (!looking || failed) { onChange({ matches: [] }); return; }
+        onChange({ matches: null });
+        if (!reader) return;
         const terms = termsOf(search);
         const chosen = patternKey ? patternKey.split(',') as PatternId[] : [];
-        if (terms.length + chosen.length === 0) { onChange({ matches: [] }); return; }
         let gone = false;
-        onChange({ matches: null });
         const timer = setTimeout(async () => {
-            const { findText } = await import('@/lib/findText');
-            const matches = await findText(doc, { terms, patterns: chosen, matchCase, wholeWords }).catch(() => []);
+            const matches = await findText(reader, { terms, patterns: chosen, matchCase, wholeWords }, () => gone).catch(() => []);
             if (!gone) onChange({ matches });
         }, 350);
         return () => { gone = true; clearTimeout(timer); };
-    }, [doc, matchCase, onChange, patternKey, search, wholeWords]);
+    }, [failed, looking, matchCase, onChange, patternKey, reader, search, wholeWords]);
 
     // Jumps to the first place found, but only for a new search.
     const lastJump = useRef('');
@@ -61,7 +66,7 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
 
     const pages = useMemo(() => {
         const places = new Map<number, number>();
-        for (const place of [...options.boxes, ...options.matches ?? []]) places.set(place.page, (places.get(place.page) ?? 0) + 1);
+        for (const place of [...options.boxes, ...toCover(options.matches)]) places.set(place.page, (places.get(place.page) ?? 0) + 1);
         return [...places].sort(([a], [b]) => a - b);
     }, [options.boxes, options.matches]);
 
@@ -77,7 +82,7 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
             </PageSwitch>
             <p className="mb-3 text-on-band">Drag over what has to go, or let the search find it.</p>
             <LargePage doc={doc} page={page} size={sizes[page]}>
-                {options.matches?.filter((match) => match.page === page).map((match, index) => (
+                {toCover(options.matches).filter((match) => match.page === page).map((match, index) => (
                     <span key={index} title={match.text} className="absolute opacity-80 outline-2 outline-[#b8102f]" style={{ background: options.color, left: `${match.x * 100}%`, top: `${match.y * 100}%`, width: `${match.width * 100}%`, height: `${match.height * 100}%` }} />
                 ))}
                 <BoxLayer
@@ -101,7 +106,7 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
 
 const Panel = ({ options, onChange }: PanelProps<Options>) => (
     <>
-        <TextArea label="Find and cover text" rows={3} placeholder={'A name or a number\nOne per line'} value={options.search} onChange={(search) => onChange({ search })} />
+        <TextArea label="Find and cover text" rows={3} placeholder={'A name or a number\nOne per line'} hint="Looks in form answers, links and comments too." value={options.search} onChange={(search) => onChange({ search })} />
         <fieldset>
             <legend className="mb-1 font-semibold">Find by kind</legend>
             {(Object.keys(PATTERNS) as PatternId[]).map((id) => (
@@ -109,7 +114,8 @@ const Panel = ({ options, onChange }: PanelProps<Options>) => (
             ))}
         </fieldset>
         <p aria-live="polite" className="font-semibold">
-            {options.matches === null ? 'Looking through the pages' : `${count(options.boxes.length + options.matches.length, 'place')} marked`}
+            {options.matches === null ? 'Looking through the pages' : `${count(options.boxes.length + toCover(options.matches).length, 'place')} marked`}
+            {inComments(options.matches) > 0 && `, ${count(inComments(options.matches), 'comment')} to remove`}
         </p>
         <Toggle label="Same capitals only" checked={options.matchCase} onChange={(matchCase) => onChange({ matchCase })} />
         <Toggle label="Whole words only" checked={options.wholeWords} onChange={(wholeWords) => onChange({ wholeWords })} />

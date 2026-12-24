@@ -1,4 +1,6 @@
-import type { PdfjsDocument } from './pdfjs';
+import type { PdfjsDocument, PdfjsPage } from './pdfjs';
+import type { Area, Glyph, Room } from './placedText';
+import { loadLetters } from './reader';
 
 /** An area on the displayed page, as fractions from its top left corner. */
 export interface TextMatch {
@@ -8,6 +10,8 @@ export interface TextMatch {
     width: number;
     height: number;
     text: string;
+    /** Found only in a comment that shows something else, such as its author. The comment goes, and nothing is covered. */
+    comment?: true;
 }
 
 export interface FindOptions {
@@ -49,22 +53,93 @@ const accepts = (pattern: PatternId, text: string): boolean => {
 
 const escape = (text: string) => text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
 
+/** pdf.js puts spaces between letters that stand far apart: "J a n e". */
+const spacedOut = (term: string) => `(?<!\\S)${Array.from(term.replace(/\s/g, ''), escape).join('\\s+')}(?!\\S)`;
+
 const expressions = ({ terms, matchCase, wholeWords, patterns = [] }: FindOptions): { regex: RegExp; pattern?: PatternId }[] => [
     ...terms.filter((term) => term.trim()).map((term) => ({
-        regex: new RegExp(wholeWords ? `(?<![\\p{L}\\p{N}])${escape(term)}(?![\\p{L}\\p{N}])` : escape(term), `gu${matchCase ? '' : 'i'}`),
+        regex: new RegExp(`${wholeWords ? `(?<![\\p{L}\\p{N}])${escape(term)}(?![\\p{L}\\p{N}])` : escape(term)}|${spacedOut(term)}`, `gu${matchCase ? '' : 'i'}`),
     })),
     ...patterns.map((pattern) => ({ regex: new RegExp(PATTERNS[pattern].regex.source, PATTERNS[pattern].regex.flags), pattern })),
 ];
 
-/** Finds text on every page and returns the boxes to cover, one for each line a match touches. */
-export const findText = async (doc: PdfjsDocument, options: FindOptions): Promise<TextMatch[]> => {
+/** Web addresses are full of page numbers and versions, such as "react@18.2.0". */
+const fitsAddress = (pattern: PatternId, found: string, address: string): boolean =>
+    (pattern === 'email' ? /\.\p{L}+$/u.test(found) : pattern === 'phone' && /^(tel|sms|callto):/i.test(address));
+
+/** Makes a search that gives every place in a text, or in the address of a link, where something was found. */
+export const searchFor = (options: FindOptions) => {
     const searches = expressions(options);
+    return (text: string, isAddress = false): RegExpExecArray[] => searches.flatMap(({ regex, pattern }) => [...text.matchAll(regex)]
+        .filter((found) => found[0] && (!pattern || (accepts(pattern, found[0]) && (!isAddress || fitsAddress(pattern, found[0], text))))));
+};
+
+/** Letters can lean over their own width a little. */
+const ROOM: Room = { side: 0.18, below: 0.28, above: 0.94 };
+
+/** What pdf.js tells about a form field, link or comment. */
+interface Note {
+    id: string;
+    subtype: string;
+    rect: number[];
+    hasAppearance: boolean;
+    fieldValue?: string | string[] | null;
+    defaultFieldValue?: string | string[] | null;
+    options?: { exportValue: string; displayValue: string }[];
+    titleObj?: { str: string };
+    contentsObj?: { str: string };
+    unsafeUrl?: string;
+}
+
+const readAddress = (address: string): string => {
+    try {
+        return decodeURIComponent(address);
+    } catch {
+        return address;
+    }
+};
+
+const textsOf = ({ fieldValue, defaultFieldValue, options = [], titleObj, contentsObj }: Note): string[] =>
+    [fieldValue, defaultFieldValue, options.flatMap(({ exportValue, displayValue }) => [exportValue, displayValue]), titleObj?.str, contentsObj?.str]
+        // "Off" is how a file writes an empty tick box.
+        .flat().filter((text): text is string => Boolean(text) && text !== 'Off');
+
+interface ReadPage {
+    content: Awaited<ReturnType<PdfjsPage['getTextContent']>>;
+    notes: Note[];
+    /** What fields, stamps and signatures show. */
+    shown: Map<string, string>;
+}
+
+/** Pages that were read before, so that the next letter somebody types does not start all over. */
+const readBefore = new WeakMap<PdfjsDocument, Map<number, ReadPage>>();
+
+/**
+ * Finds text on every page and returns the boxes to cover, one for each line a match touches. Form fields, links and
+ * stamps that hold a match are covered whole. `stopped` tells that nobody waits for the answer any more.
+ */
+export const findText = async (doc: PdfjsDocument, options: FindOptions, stopped: () => boolean = () => false): Promise<TextMatch[]> => {
+    const search = searchFor(options);
     const matches: TextMatch[] = [];
-    if (searches.length === 0) return matches;
-    for (let index = 0; index < doc.numPages; index += 1) {
-        const page = await doc.getPage(index + 1);
-        const viewport = page.getViewport({ scale: 1 });
-        const { items } = await page.getTextContent();
+    if (options.terms.every((term) => !term.trim()) && !options.patterns?.length) return matches;
+    const { drawnInNotes, join, placeText, readGlyphs } = await loadLetters();
+    const read = readBefore.get(doc) ?? new Map<number, ReadPage>();
+    readBefore.set(doc, read);
+    for (let index = 0; index < doc.numPages && !stopped(); index += 1) {
+        let page: PdfjsPage | undefined;
+        let glyphs: Glyph[] | undefined;
+        let known = read.get(index);
+        if (!known) {
+            page = await doc.getPage(index + 1);
+            const content = await page.getTextContent();
+            // The window of a comment only repeats the comment.
+            const notes: Note[] = (await page.getAnnotations({ intent: 'any' })).filter(({ subtype }: Note) => subtype !== 'Popup');
+            if (notes.some(({ hasAppearance }) => hasAppearance)) glyphs = await readGlyphs(page);
+            known = { content, notes, shown: drawnInNotes(glyphs ?? []) };
+            read.set(index, known);
+        }
+        const { content, notes, shown } = known;
+        const { items } = content;
 
         // One long text, with a note of which piece each letter came from.
         let text = '';
@@ -79,41 +154,46 @@ export const findText = async (doc: PdfjsDocument, options: FindOptions): Promis
             }
         });
 
-        for (const { regex, pattern } of searches) {
-            for (const found of text.matchAll(regex)) {
-                if (!found[0] || (pattern && !accepts(pattern, found[0]))) continue;
-                const spans = new Map<number, { from: number; to: number }>();
-                for (let at = found.index; at < found.index + found[0].length; at += 1) {
-                    const { item, at: letter } = origin[at];
-                    if (item < 0) continue;
-                    const span = spans.get(item);
-                    if (span) span.to = letter + 1;
-                    else spans.set(item, { from: letter, to: letter + 1 });
-                }
-                for (const [position, span] of spans) {
-                    const item = items[position];
-                    if (!('str' in item) || !item.str.slice(span.from, span.to).trim()) continue;
-                    // Letters differ in width, so a little is added on both sides.
-                    const rtl = item.dir === 'rtl';
-                    const size = Math.hypot(item.transform[2], item.transform[3]);
-                    const share = item.width / item.str.length;
-                    const slack = span.from === 0 && span.to === item.str.length ? 0.5 : Math.max(size * 0.18, 1);
-                    const from = (rtl ? item.str.length - span.to : span.from) * share;
-                    const to = (rtl ? item.str.length - span.from : span.to) * share;
-                    const length = Math.hypot(item.transform[0], item.transform[1]) || 1;
-                    const [ux, uy] = [item.transform[0] / length, item.transform[1] / length];
-                    const [vx, vy] = [-uy, ux];
-                    const corners = ([[from - slack, -size * 0.28], [to + slack, -size * 0.28], [from - slack, size * 0.95], [to + slack, size * 0.95]] as const)
-                        .map(([along, up]) => viewport.convertToViewportPoint(item.transform[4] + (ux * along) + (vx * up), item.transform[5] + (uy * along) + (vy * up)));
-                    const left = Math.max(0, Math.min(...corners.map(([x]) => x)));
-                    const right = Math.min(viewport.width, Math.max(...corners.map(([x]) => x)));
-                    const top = Math.max(0, Math.min(...corners.map(([, y]) => y)));
-                    const bottom = Math.min(viewport.height, Math.max(...corners.map(([, y]) => y)));
-                    if (right > left && bottom > top)
-                        matches.push({ page: index, x: left / viewport.width, y: top / viewport.height, width: (right - left) / viewport.width, height: (bottom - top) / viewport.height, text: found[0] });
-                }
-            }
+        const found = search(text);
+        const inNotes = notes.flatMap((note) => {
+            const { unsafeUrl: address } = note;
+            const [match] = [...textsOf(note).flatMap((held) => search(held)), ...(address ? [address, readAddress(address)] : []).flatMap((held) => search(held, true))];
+            const [drawn] = search(shown.get(note.id) ?? '');
+            return match || drawn ? [{ note, text: (match ?? drawn)[0], isComment: !drawn && note.subtype !== 'Widget' && note.subtype !== 'Link' }] : [];
+        });
+        if (found.length + inNotes.length === 0) {
+            page?.cleanup();
+            continue;
         }
+        page ??= await doc.getPage(index + 1);
+        const viewport = page.getViewport({ scale: 1 });
+        const own: TextMatch[] = [];
+        const add = (area: Area, match: string, isComment = false) => {
+            const [left, right] = [area.left, area.right].map((x) => Math.min(viewport.width, Math.max(0, x)) / viewport.width);
+            const [top, bottom] = [area.top, area.bottom].map((y) => Math.min(viewport.height, Math.max(0, y)) / viewport.height);
+            own.push({ page: index, x: left, y: top, width: right - left, height: bottom - top, text: match, ...(isComment ? { comment: true } : {}) });
+        };
+
+        const places = found.length > 0 ? placeText(content, glyphs ?? await readGlyphs(page), viewport, ROOM) : [];
+        for (const match of found) {
+            const areas = new Map<number, Area>();
+            for (let at = match.index; at < match.index + match[0].length; at += 1) {
+                const { item, at: letter } = origin[at];
+                const area = places[item]?.letters[letter];
+                const before = areas.get(item);
+                if (area) areas.set(item, before ? join([before, area]) : area);
+            }
+            for (const area of areas.values()) add(area, match[0]);
+        }
+
+        for (const { note, text: match, isComment } of inNotes) {
+            const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(note.rect);
+            const area = { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) };
+            // A page with a box loses all its links. A link over words that are covered needs no box of its own.
+            const covered = own.some(({ x, y, width, height, comment }) => !comment && area.left < (x + width) * viewport.width && area.right > x * viewport.width && area.top < (y + height) * viewport.height && area.bottom > y * viewport.height);
+            if (note.subtype !== 'Link' || !covered) add(area, match, isComment);
+        }
+        matches.push(...own);
         page.cleanup();
     }
     return matches;

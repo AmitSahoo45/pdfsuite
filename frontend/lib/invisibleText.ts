@@ -1,9 +1,10 @@
 import { PDFHexString, PDFOperator, PDFOperatorNames, PDFNumber, type PDFDocument, type PDFPage, type PDFRef } from 'pdf-lib';
 
 import { viewportPointToPdfAngle } from '@/lib/editCoords';
+import { asDrawn } from '@/lib/placedText';
 import type { PageLayout } from '@/types/editOverlay';
 
-/** One word where it stands on the displayed page, in points from the top left. */
+/** One word where it stands on the displayed page, in the unit of the page from the top left. */
 export interface PlacedWord {
     text: string;
     left: number;
@@ -119,12 +120,13 @@ export const addInvisibleWords = (doc: PDFDocument, page: PDFPage, layout: PageL
     const key = page.node.newFontDictionary('NoGlyph', fontOf(doc));
     const operators = [PDFOperator.of(PDFOperatorNames.PushGraphicsState), PDFOperator.of(PDFOperatorNames.BeginText), PDFOperator.of(PDFOperatorNames.SetTextRenderingMode, [PDFNumber.of(3)])];
     for (const word of words) {
-        const size = Math.max(1, word.bottom - word.top);
+        const size = Math.max(0.1, word.bottom - word.top);
         const baseline = word.bottom - (size * 0.2);
         const { point, rotateDeg } = viewportPointToPdfAngle(layout, { x: word.left, y: baseline });
         const angle = (rotateDeg * Math.PI) / 180;
-        const scale = ((word.right - word.left) / (word.text.length * size * 0.5)) * 100;
-        const codes = Array.from({ length: word.text.length + 1 }, (_, index) => (index < word.text.length ? word.text.charCodeAt(index) : 32).toString(16).padStart(4, '0')).join('');
+        const text = asDrawn(word.text);
+        const scale = ((word.right - word.left) / (text.length * size * 0.5)) * 100;
+        const codes = Array.from({ length: text.length + 1 }, (_, index) => (index < text.length ? text.charCodeAt(index) : 32).toString(16).padStart(4, '0')).join('');
         operators.push(
             PDFOperator.of(PDFOperatorNames.SetFontAndSize, [key, number(size)]),
             PDFOperator.of(PDFOperatorNames.SetTextHorizontalScaling, [number(Math.max(1, scale))]),

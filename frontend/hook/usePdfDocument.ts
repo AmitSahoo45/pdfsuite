@@ -10,8 +10,8 @@ export interface PageSize {
     height: number;
 }
 
-/** Opens a PDF for showing its pages, and closes it when the file changes or the view goes away. */
-export const usePdfDocument = (file: Blob | null): { doc: PdfjsDocument | null; failed: boolean } => {
+/** Opens a PDF for showing its pages, or only for its text, and closes it when the file changes or the view goes away. */
+export const usePdfDocument = (file: Blob | null, textOnly = false): { doc: PdfjsDocument | null; failed: boolean } => {
     const [state, setState] = useState<{ doc: PdfjsDocument | null; failed: boolean }>({ doc: null, failed: false });
 
     useEffect(() => {
@@ -22,7 +22,7 @@ export const usePdfDocument = (file: Blob | null): { doc: PdfjsDocument | null; 
         (async () => {
             try {
                 const { openPdfjs } = await loadReader();
-                opened = await openPdfjs(file);
+                opened = await openPdfjs(file, undefined, textOnly);
                 if (gone) void opened.destroy();
                 else setState({ doc: opened, failed: false });
             } catch {
@@ -33,7 +33,7 @@ export const usePdfDocument = (file: Blob | null): { doc: PdfjsDocument | null; 
             gone = true;
             void opened?.destroy();
         };
-    }, [file]);
+    }, [file, textOnly]);
 
     return state;
 };

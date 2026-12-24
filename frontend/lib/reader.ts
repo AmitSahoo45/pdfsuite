@@ -6,5 +6,9 @@ export const loadReader = () => import('./pdfjs');
 export const loadCanvas = () => import('./canvas');
 /** Lines of text that can be changed, for Edit. */
 export const loadTextLines = () => import('./pdfLayout');
+/** Where each letter stands on a page, for Redact. */
+export const loadLetters = () => import('./placedText');
+/** What the fields of a form are, for PDF forms. */
+export const loadFormReader = () => Promise.all([import('./pdfEncryption'), import('./formFields')]);
 /** Pixels and corners of photos, for Scan to PDF. */
 export const loadScanner = () => import('@/service/operations/scan-to-pdf');

@@ -96,7 +96,8 @@ export const warmPdfjs = async (): Promise<void> => {
     await Promise.all(['wasm/qcms_bg.wasm', 'iccs/CGATS001Compat-v2-micro.icc'].map((path) => loadAsset(`${ENGINES.pdfjs}/${path}`)));
 };
 
-export const openPdfjs = async (source: Uint8Array | Blob, password?: string): Promise<PdfjsDocument> => {
+/** With `textOnly`, pictures are not read. That is much faster where only the letters count, but such pages must not be drawn. */
+export const openPdfjs = async (source: Uint8Array | Blob, password?: string, textOnly = false): Promise<PdfjsDocument> => {
     const pdfjs = await loadPdfjs();
     // pdf.js hands the bytes to its worker, so it gets a copy of an array that someone else holds.
     const data = source instanceof Blob ? new Uint8Array(await source.arrayBuffer()) : source.slice();
@@ -105,6 +106,7 @@ export const openPdfjs = async (source: Uint8Array | Blob, password?: string): P
         data,
         password,
         verbosity: 0,
+        ...(textOnly ? { maxImageSize: 0 } : {}),
         useSystemFonts: !runsInNode,
         isEvalSupported: false,
         cMapUrl: assetBase(`${ENGINES.pdfjs}/cmaps/`),

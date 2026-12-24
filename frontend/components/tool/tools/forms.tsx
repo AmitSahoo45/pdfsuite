@@ -8,6 +8,7 @@ import { TOOLS } from '@/constants/tools';
 import { usePageSizes, usePdfDocument } from '@/hook/usePdfDocument';
 import { count } from '@/lib/format';
 import type { FieldValue, FieldWidget, FormFieldInfo } from '@/lib/formFields';
+import { loadFormReader } from '@/lib/reader';
 import { cn, uuid } from '@/lib/utils';
 import * as o from '@/service/operations/options';
 import type { PanelProps, StageProps, ToolUi } from '@/types/workspace';
@@ -81,7 +82,7 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
         if (!ready || options.fields) return;
         let gone = false;
         (async () => {
-            const [{ loadUnprotectedPdf }, { hasXfa, readFormFields }] = await Promise.all([import('@/lib/pdfEncryption'), import('@/lib/formFields')]);
+            const [{ loadUnprotectedPdf }, { hasXfa, readFormFields }] = await loadFormReader();
             const form = await loadUnprotectedPdf(new Uint8Array(await file.blob.arrayBuffer()));
             const xfa = hasXfa(form);
             const fields = readFormFields(form);
