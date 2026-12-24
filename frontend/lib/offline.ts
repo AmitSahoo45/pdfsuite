@@ -42,7 +42,7 @@ const filesOf = async (folder: string): Promise<string[]> => (await (await fetch
 
 /** What this page runs on: its code and the folders of its engines. */
 const version = () => ({
-    scripts: [...document.scripts].map(({ src }) => src).filter((src) => src.includes('/_next/static/')),
+    scripts: [...document.scripts].map(({ src }) => src).filter((src) => /\/_next\/static\/(?!chunks\/polyfills)/.test(src)),
     folders: Object.values(ENGINES),
 });
 

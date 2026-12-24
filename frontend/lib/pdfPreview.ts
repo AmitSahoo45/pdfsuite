@@ -1,6 +1,8 @@
+import { loadCanvas, loadReader } from './reader';
+
 /** A small picture of the first page, how many pages there are, and whether the file limits what may be done with it. */
 export const drawPdfPreview = async (file: Blob, edge = 360): Promise<{ pages: number; preview: string; limited: boolean }> => {
-    const [{ hasLimits, openPdfjs, renderPdfjsPage }, { encodeCanvas, releaseCanvas }] = await Promise.all([import('@/lib/pdfjs'), import('@/lib/canvas')]);
+    const [{ hasLimits, openPdfjs, renderPdfjsPage }, { encodeCanvas, releaseCanvas }] = await Promise.all([loadReader(), loadCanvas()]);
     const doc = await openPdfjs(file);
     try {
         const limited = await hasLimits(doc);

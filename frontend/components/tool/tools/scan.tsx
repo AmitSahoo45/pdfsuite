@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import Button from '@/components/ui/button';
 import { Segmented, TextField } from '@/components/ui/controls';
 import { TOOLS } from '@/constants/tools';
+import { loadScanner } from '@/lib/reader';
 import { FULL_FRAME, clean, straighten, type Corners, type Pixels } from '@/lib/scan';
 import { cn } from '@/lib/utils';
 import * as o from '@/service/operations/options';
@@ -102,7 +103,7 @@ const CornerEditor = ({ file, corners, filter, onCorners }: { file: ToolFile; co
         let gone = false;
         setPixels(null);
         (async () => {
-            const { pixelsOf } = await import('@/service/operations/scan-to-pdf');
+            const { pixelsOf } = await loadScanner();
             const read = async (source: Blob) => pixelsOf(new Uint8Array(await source.arrayBuffer()), source.type, 1100, file.rotation);
             // The browser cannot open every HEIC or TIFF photo; the small picture on the card is always there.
             const found = await read(file.blob).catch(async (error) => { if (!file.preview) throw error; return read(await (await fetch(file.preview)).blob()); });
@@ -185,7 +186,7 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
             if (entry.status !== 'ready' || latest.current[key] || busy.current.has(key)) continue;
             busy.current.add(key);
             (async () => {
-                const { detectCorners } = await import('@/service/operations/scan-to-pdf');
+                const { detectCorners } = await loadScanner();
                 const source = entry.preview ? await (await fetch(entry.preview)).blob() : entry.blob;
                 save(key, await detectCorners(source, entry.rotation));
             })().catch(() => save(key, FULL_FRAME)).finally(() => busy.current.delete(key));

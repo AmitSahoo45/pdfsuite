@@ -7,6 +7,8 @@ import { TOOLS } from '@/constants/tools';
 import type { OperationId } from '@/types/operation';
 import type { ToolId } from '@/types/tool';
 
+import ToolWorkspace from './ToolWorkspace';
+
 const SPECIAL: Partial<Record<ToolId, ComponentType>> = {
     organize: dynamic(() => import('./tools/organize')),
     crop: dynamic(() => import('./tools/crop')),
@@ -21,11 +23,14 @@ const SPECIAL: Partial<Record<ToolId, ComponentType>> = {
     'html-to-pdf': dynamic(() => import('./tools/html'), { ssr: false, loading: () => <div className="min-h-[34rem] max-w-4xl bg-sheet" /> }),
 };
 
-const Simple = dynamic(async () => {
-    const [{ default: ToolWorkspace }, { SIMPLE_UIS }] = await Promise.all([import('./ToolWorkspace'), import('./tools/simple')]);
+// Next only names code in the page when its import() stands right here, so that the browser gets it without waiting for the page's own code.
+const Simple = dynamic(() => import('./tools/simple').then(({ SIMPLE_UIS }) => {
     const SimpleTool = ({ id }: { id: ToolId }) => <ToolWorkspace tool={TOOLS[id]} ui={SIMPLE_UIS[id as OperationId]!} />;
     return SimpleTool;
-});
+}));
+
+/** For the home page, which gets the screen that most tools share ahead of time. */
+export const loadSimple = () => import('./tools/simple');
 
 /** Loads only the code of the tool on this page. */
 const ToolClient = ({ id }: { id: ToolId }) => {

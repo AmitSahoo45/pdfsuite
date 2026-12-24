@@ -41,7 +41,10 @@ const securityHeaders = [
     ...(isProduction ? [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }] : []),
 ];
 
-/** Writes the names of all build files to one list, which the service worker reads to save the app on a device. */
+/** Code of Next's older router, polyfills for old browsers, and fonts for letters that no page shows. */
+const NEVER_USED = /^static\/chunks\/(pages\/|(framework|main|polyfills)-(?!app))|-s\.woff2$/;
+
+/** Writes the names of the build files to one list, which the service worker reads to save the app on a device. */
 class OfflineList {
     constructor(private readonly build: string) { }
 
@@ -49,7 +52,7 @@ class OfflineList {
         const { Compilation, sources } = compiler.webpack;
         compiler.hooks.compilation.tap('OfflineList', (compilation: webpack.Compilation) => {
             compilation.hooks.processAssets.tap({ name: 'OfflineList', stage: Compilation.PROCESS_ASSETS_STAGE_REPORT }, (assets: Record<string, unknown>) => {
-                const files = Object.keys(assets).filter((name) => /^static\/.+\.(m?js|css|woff2|wasm)$/.test(name))
+                const files = Object.keys(assets).filter((name) => /^static\/.+\.(m?js|css|woff2|wasm)$/.test(name) && !NEVER_USED.test(name))
                     // Next writes the addresses of its scripts this way, so a saved file is found under the same one.
                     .map((name) => `/_next/${name.split('/').map(encodeURIComponent).join('/')}`);
                 if (compilation.compiler === compiler) compilation.emitAsset('static/offline.json', new sources.RawSource(JSON.stringify({ build: this.build, files })));

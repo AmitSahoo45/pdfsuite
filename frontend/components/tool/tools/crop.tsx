@@ -8,6 +8,7 @@ import { TOOLS } from '@/constants/tools';
 import { usePageSizes, usePdfDocument, type PageSize } from '@/hook/usePdfDocument';
 import { rangesToPages } from '@/lib/pageRanges';
 import type { PdfjsDocument } from '@/lib/pdfjs';
+import { loadReader } from '@/lib/reader';
 import type { CropArea, CropOptions } from '@/service/operations/options';
 import type { PanelProps, StageProps, ToolUi } from '@/types/workspace';
 
@@ -28,7 +29,7 @@ const MM = 25.4 / 72;
 
 /** The part of a page that has something on it, with a little air around it. */
 const inkArea = async (doc: PdfjsDocument, index: number): Promise<CropArea | null> => {
-    const { renderPdfjsPage } = await import('@/lib/pdfjs');
+    const { renderPdfjsPage } = await loadReader();
     const page = await doc.getPage(index + 1);
     const { canvas } = await renderPdfjsPage(page, { scale: 400 / page.getViewport({ scale: 1 }).width });
     const { width, height } = canvas;
