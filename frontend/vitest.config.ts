@@ -5,7 +5,8 @@ export default defineConfig({
     test: {
         environment: 'node',
         include: ['tests/**/*.test.ts'],
-        testTimeout: 30_000,
+        // The first test of a file also loads the engines, which takes a laptop on battery up to a minute.
+        testTimeout: 120_000,
     },
     resolve: {
         alias: {
