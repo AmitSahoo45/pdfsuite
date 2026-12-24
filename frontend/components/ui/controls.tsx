@@ -83,7 +83,7 @@ export const ChoiceList = <Value extends string | number>({ label, value, onChan
             <div className="space-y-1.5">
                 {options.map((option) => (
                     <label key={option.value} className="flex cursor-pointer gap-3 rounded-md bg-well p-3 has-[:checked]:bg-band has-[:checked]:text-on-band has-[:disabled]:cursor-default has-[:disabled]:text-ink-soft has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ink">
-                        <input type="radio" name={name} value={option.value} className="mt-1 size-4.5 shrink-0 accent-(--action) focus:outline-none" disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />
+                        <input type="radio" name={name} value={option.value} className="size-6 shrink-0 accent-(--action) focus:outline-none" disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />
                         <span>
                             <span className="block font-semibold">{option.label}</span>
                             {option.hint && <span className="block text-[0.95rem] opacity-85">{option.hint}</span>}
