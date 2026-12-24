@@ -30,6 +30,7 @@ const ENGINES: Part[] = [
 const LIBRARIES: Part[] = [
     { name: 'Next.js and React', license: 'MIT', url: 'https://nextjs.org/', use: 'The website itself' },
     { name: 'Anthropic SDK', license: 'Apache 2.0', url: 'https://github.com/anthropics/anthropic-sdk-typescript', use: 'Summaries and translations in the cloud' },
+    { name: 'BotID', license: 'Vercel’s own, not open source', url: 'https://vercel.com/docs/botid', use: 'Keeps robots away from the cloud' },
     { name: 'docx', license: 'MIT', url: 'https://github.com/dolanmiu/docx', use: 'Writes Word files' },
     { name: 'PptxGenJS', license: 'MIT', url: 'https://github.com/gitbrent/PptxGenJS', use: 'Writes PowerPoint files' },
     { name: 'JSZip', license: 'MIT', url: 'https://github.com/Stuk/jszip', use: 'Writes ZIP and Excel files' },

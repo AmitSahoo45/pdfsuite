@@ -32,8 +32,9 @@ const Privacy = () => (
         </ProseSection>
         <ProseSection title="Summarize and Translate">
             <p><strong>On your device.</strong> If your browser has its own AI for the language of your document, it does the work and nothing is sent.</p>
-            <p><strong>In the cloud.</strong> Where this site offers it, Claude can do the work instead. Nothing leaves before you press the button that says “Send the text”. The text of the document then goes through our server to Anthropic, the company that makes Claude. The file and its pictures stay with you, and we store nothing.</p>
+            <p><strong>In the cloud.</strong> Where this site offers it, Claude can do the work instead. Nothing leaves before you press the button that says “Send the text”. The text of the document then goes through our server to Anthropic, the company that makes Claude. The file and its pictures stay with you, and we keep none of it.</p>
             <p>{KEPT_BY_ANTHROPIC} A flagged text can be kept for up to two years, and a few approved people at Anthropic can read it. <a href="https://privacy.anthropic.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">Read its rules for stored data</a>.</p>
+            <p>Claude costs us money, so the cloud has a daily limit and is not for robots. When you press that button, a small script looks at your browser, and Vercel, the company that hosts this site, judges from it whether a person is there. We also count what your requests cost, under a scrambled form of your internet address. The counter is in a database of the company Upstash and deletes itself a day after your last request.</p>
         </ProseSection>
         <ProseSection title="Stored in your browser">
             <p>Your choice of light or dark, workflows you save, and signatures you ask us to remember. The tools themselves are stored too, so that they open without a network. None of it is sent to us, and clearing the site data in your browser deletes it.</p>
