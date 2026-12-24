@@ -36,6 +36,8 @@ export interface Translated {
     missing: number;
     /** First page that was not sent, when the document is too long. */
     cutAt: number | null;
+    /** Why the rest is missing, when only a part could be translated. */
+    stopped?: string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -79,20 +81,36 @@ export const translateInCloud = async (target: string, { segments }: DocumentTex
     const batches = batchesOf(chosen, TRANSLATE_BATCH);
     let next = 0;
     let done = 0;
+    let failure: Error | null = null;
     const report = () => onProgress({ label: `Translating, ${done} of ${batches.length} parts done`, fraction: done / batches.length });
     const work = async () => {
         while (next < batches.length) {
             const batch = batches[next];
             next += 1;
-            const answer = await post<{ segments: { id: number; text: string }[] }>('/api/ai/translate', { target, segments: batch.map(({ id, text }) => ({ id, text })) }, signal);
-            for (const { id, text } of answer.segments) texts[id] = text;
+            try {
+                const answer = await post<{ segments: { id: number; text: string }[] }>('/api/ai/translate', { target, segments: batch.map(({ id, text }) => ({ id, text })) }, signal);
+                for (const { id, text } of answer.segments) texts[id] = text;
+            } catch (error) {
+                if (signal?.aborted) throw error;
+                // Each part costs money: no more are sent, and what is there is kept.
+                failure ??= error as Error;
+                next = batches.length;
+                return;
+            }
             done += 1;
             report();
         }
     };
     report();
     await Promise.all(Array.from({ length: Math.min(4, batches.length) }, work));
-    return { texts, missing: chosen.filter(({ id }) => !texts[id]).length, cutAt: chosen.length < segments.length ? segments[chosen.length].page + 1 : null };
+    const stopped = failure as Error | null;
+    if (stopped && done === 0) throw stopped;
+    return {
+        texts,
+        missing: chosen.filter(({ id }) => !texts[id]).length,
+        cutAt: chosen.length < segments.length ? segments[chosen.length].page + 1 : null,
+        ...(stopped ? { stopped: stopped.message } : {}),
+    };
 };
 
 // ---------------------------------------------------------------------------------------------
