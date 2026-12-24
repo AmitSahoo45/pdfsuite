@@ -302,7 +302,7 @@ const pdfToJpg: ToolUi<o.PdfToImageOptions> = {
     Stage: pagesStage<o.PdfToImageOptions>({ when: ({ mode }) => mode === 'pages' }),
     Panel: ({ options, onChange, files }) => (
         <>
-            <ChoiceList label="What you get" value={options.mode} onChange={(mode) => onChange({ mode })} options={[{ value: 'pages', label: 'Pages as images', hint: 'One image for each page' }, { value: 'pictures', label: 'Photos in the PDF', hint: 'The original pictures, unchanged' }]} />
+            <ChoiceList label="What you get" value={options.mode} onChange={(mode) => onChange({ mode })} options={[{ value: 'pages', label: 'Pages as images', hint: 'One image for each page' }, { value: 'pictures', label: 'Photos in the PDF', hint: 'The pictures inside the file' }]} />
             {options.mode === 'pages' && (
                 <>
                     <Segmented label="Format" value={options.format} options={[{ value: 'jpg', label: 'JPG' }, { value: 'png', label: 'PNG' }, { value: 'webp', label: 'WebP' }]} onChange={(format) => onChange({ format })} />
