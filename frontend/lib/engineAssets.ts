@@ -1,6 +1,6 @@
 import engines from '@/constants/engines.json';
 
-/** Folders of the engines, written by scripts/vendor.mjs. A name changes with the content, so a kept copy is never out of date. */
+/** Folders of the engines, written by scripts/vendor.mjs. A name changes with the version, so a kept copy is never out of date. */
 export const ENGINES = engines;
 
 /** Loads files from /public in the browser, in workers and in Node tests. */
@@ -16,7 +16,9 @@ const readFromDisk = async (path: string): Promise<Uint8Array> => {
 
 /** The service worker keeps a copy: downloaded once, then available offline. */
 export const fetchEngineFile = async (path: string): Promise<Response> => {
-    const response = await fetch(path);
+    let response = await fetch(path);
+    // The browser also remembers for a year that a file was missing, which a newer or older version of the site may have.
+    if (response.status === 404) response = await fetch(path, { cache: 'reload' });
     if (!response.ok) throw new Error(`Could not load ${path.split('/').pop()} (${response.status}). Check your connection and try again.`);
     return response;
 };

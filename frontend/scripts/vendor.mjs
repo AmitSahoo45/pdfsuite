@@ -2,8 +2,8 @@
  * Copies the engines that run in the browser from node_modules to public/vendor, so the site never
  * loads code from another host. Runs before `dev`, `build`, `test` and `typecheck`; what is there already is skipped.
  *
- * The folder of an engine gets a new name when its content changes, so a browser can keep the files for good
- * and never has to ask again. The code learns the names from constants/engines.json.
+ * The folder of an engine gets a new name when its version or the way it is copied changes, so a browser can keep
+ * the files for good and never has to ask again. The code learns the names from constants/engines.json.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readdirSync } from 'node:fs';
@@ -73,7 +73,7 @@ const bundles = [
         name: 'office',
         packages: ['@matbee/libreoffice-converter'],
         // Another zlib packs the same files a little differently, and a download must not go on in another one.
-        extra: process.versions.zlib,
+        extra: `${process.versions.zlib}${gzipTo}`,
         copy: async (src, out) => {
             await cp(path.join(src, 'wasm/soffice.worker.js'), path.join(out, 'soffice.worker.js'));
             // A thread that does not fit the pool waits for a worker that cannot start while

@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-The first start copies the PDF, OCR and LibreOffice engines from `node_modules` to `public/vendor` (about 140 MB), so the site loads no code from other hosts. Each folder name carries a hash of its content, so browsers can keep the engines for a year.
+The first start copies the PDF, OCR and LibreOffice engines from `node_modules` to `public/vendor` (about 140 MB), so the site loads no code from other hosts. Each folder name carries a hash of the version and of the way it is copied, so browsers can keep the engines for a year.
 
 ## What needs a server
 
