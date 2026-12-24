@@ -24,6 +24,9 @@ const SCREENS = { desktop: { width: 1280, height: 900 }, tablet: { width: 820, h
 const MARGINS = { none: '0', small: '10mm', normal: '20mm' };
 const MAX_DOWNLOAD = 80 * 1024 * 1024;
 const MAX_RUNNING = 2;
+/** Time for everything. Less than the function has, so that the visitor gets a message. */
+const MAX_SECONDS = maxDuration - 12;
+const TOO_SLOW = 'This page took too long to load. Try again, or save it from your browser with Print.';
 let running = 0;
 
 /** Pictures that load late only appear once someone scrolls to them. */
@@ -62,8 +65,11 @@ const explain = (error: unknown, proxy: GuardedProxy | null): PublicError => {
     if (/ERR_NAME_NOT_RESOLVED|ENOTFOUND|EAI_AGAIN/.test(text)) return new PublicError('No site was found at this address. Check the spelling.', 422);
     if (/ERR_TUNNEL|ERR_PROXY|ERR_CONNECTION|ERR_EMPTY/.test(text)) return new PublicError('This site could not be reached. It may be down, or it may be private.', 422);
     if (/ERR_CERT|ERR_SSL/.test(text)) return new PublicError('This site has a problem with its security certificate, so it was not opened.', 422);
-    if (/timeout|timed out/i.test(text)) return new PublicError('This page took too long to load. Try again, or save it from your browser with Print.', 504);
-    console.error(error);
+    if (/ERR_TOO_MANY_REDIRECTS/.test(text)) return new PublicError('This site keeps sending visitors in a circle, so it could not be opened.', 422);
+    if (/ERR_ABORTED/.test(text)) return new PublicError('This address leads to a file, not to a web page.', 422);
+    if (/timeout|timed out/i.test(text)) return new PublicError(TOO_SLOW, 504);
+    // Only the kind of error: the message holds the address, which is never stored.
+    console.error('HTML to PDF failed:', /net::\w+/.exec(text)?.[0] ?? (error instanceof Error ? error.name : 'unknown'));
     return new PublicError('This page could not be saved. Try again, or save it from your browser with Print.', 502);
 };
 
@@ -71,6 +77,9 @@ export const POST = async (request: Request): Promise<Response> => {
     let browser: Browser | null = null;
     let proxy: GuardedProxy | null = null;
     let counted = false;
+    let late = false;
+    let timer: NodeJS.Timeout | undefined;
+    const stop = () => { void browser?.close().catch(() => { }); };
     try {
         requireSameOrigin(request);
         const body = Body.safeParse(await readJson(request, 8000));
@@ -87,9 +96,12 @@ export const POST = async (request: Request): Promise<Response> => {
         });
 
         proxy = await startGuardedProxy(MAX_DOWNLOAD);
+        timer = setTimeout(() => { late = true; stop(); }, MAX_SECONDS * 1000);
+        request.signal.addEventListener('abort', stop);
         browser = await launchBrowser(proxy.port);
+        // The visitor may have left while Chrome started.
+        if (request.signal.aborted) throw new PublicError('Stopped.', 499);
         const page = await browser.newPage();
-        request.signal.addEventListener('abort', () => { void browser?.close().catch(() => { }); });
         page.on('dialog', (dialog) => { void dialog.dismiss().catch(() => { }); });
         await page.setViewport({ ...SCREENS[options.screen], deviceScaleFactor: 1, isMobile: options.screen === 'phone' });
         await page.emulateMediaType(options.look);
@@ -118,7 +130,7 @@ export const POST = async (request: Request): Promise<Response> => {
             const room = paper[options.landscape ? 1 : 0] - ({ none: 0, small: 76, normal: 151 }[options.margin]);
             pdf = await page.pdf({ ...shared, format: options.pageSize, landscape: options.landscape, scale: Math.min(1, Math.max(0.1, room / width)) });
         }
-        const title = (await page.title()).replace(/\s+/g, ' ').trim().slice(0, 120) || url.hostname;
+        const title = (await page.title()).replace(/\s+/g, ' ').trim().slice(0, 120).toWellFormed() || url.hostname;
         // Sent in pieces: an answer in one piece may not be larger than 4.5 MB.
         const stream = new ReadableStream<Uint8Array>({
             start(controller) {
@@ -128,8 +140,10 @@ export const POST = async (request: Request): Promise<Response> => {
         });
         return new Response(stream, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store', 'X-Page-Title': encodeURIComponent(title) } });
     } catch (error) {
-        return answerError(explain(error, proxy), 'This page could not be saved.');
+        const reason = late ? new PublicError(TOO_SLOW, 504) : request.signal.aborted ? new PublicError('Stopped.', 499) : explain(error, proxy);
+        return answerError(reason, 'This page could not be saved.');
     } finally {
+        clearTimeout(timer);
         if (counted) running -= 1;
         await browser?.close().catch(() => { });
         proxy?.close();

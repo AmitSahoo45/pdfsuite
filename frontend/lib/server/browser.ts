@@ -7,6 +7,9 @@ const LOCAL = [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium',
 ];
 
+/** A page can keep Chrome so busy that it never answers. */
+const PATIENCE = { protocolTimeout: 60_000 };
+
 /** Starts a browser that can reach the network only through the guarded proxy. */
 export const launchBrowser = async (proxyPort: number): Promise<Browser> => {
     const guard = [
@@ -22,11 +25,12 @@ export const launchBrowser = async (proxyPort: number): Promise<Browser> => {
         const { default: chromium } = await import('@sparticuz/chromium');
         chromium.setGraphicsMode = false;
         return puppeteer.launch({
+            ...PATIENCE,
             args: [...await puppeteer.defaultArgs({ args: chromium.args, headless: 'shell' }), ...guard],
             executablePath: await chromium.executablePath(), headless: 'shell',
         });
     }
     const executablePath = LOCAL.find((path) => path && existsSync(path));
     if (!executablePath) throw new Error('No Chrome found. Set CHROME_PATH.');
-    return puppeteer.launch({ args: guard, executablePath, headless: true });
+    return puppeteer.launch({ ...PATIENCE, args: guard, executablePath, headless: true });
 };
