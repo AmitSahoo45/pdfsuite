@@ -7,7 +7,7 @@ const BUILD = 'build-v1';
 const ENGINES = 'engines-v1';
 const SHARED = 'shared';
 const LIST = '/_next/static/offline.json';
-/** Remembers which build is saved, and whether its pages are too. */
+/** Remembers which build is saved, its files, and whether all its pages are here too. */
 const SAVED = '/saved';
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -19,9 +19,13 @@ self.addEventListener('activate', (event) => event.waitUntil(Promise.all([
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** The build an answer belongs to. next.config.ts adds it to every answer. */
+const buildOf = (response) => response.headers.get('x-build');
+
+const pathOf = (url) => new URL(url).pathname;
+
 const keep = async (name, key, response) => {
-    if (response.ok && response.status === 200) await (await caches.open(name)).put(key, response.clone());
-    return response;
+    if (response.status === 200) await (await caches.open(name)).put(key, response);
 };
 
 /** Answers at once and saves a copy on the side, so a large file shows its progress and a full disk stops nothing. */
@@ -33,12 +37,14 @@ const pass = (event, name, key, response) => {
 const QUIET = 12_000;
 
 /** Fetches a file in full. A connection that breaks or goes quiet is tried again, however slow the others are. */
-const reach = async (url) => {
+const reach = async (url, init = {}) => {
     for (let count = 1; ; count += 1) {
         const abort = new AbortController();
         let timer = setTimeout(() => abort.abort(), QUIET);
         try {
-            const response = await fetch(url, { signal: abort.signal });
+            let response = await fetch(url, { ...init, signal: abort.signal });
+            // The browser also remembers for a year that a file was missing, which a newer or older version of the site may have.
+            if (response.status === 404) response = await fetch(url, { ...init, signal: abort.signal, cache: 'reload' });
             // The office converter goes on in pieces, and its worker continues a download that stops.
             if (response.status !== 200 || url.endsWith('.gz')) return response;
             const reader = response.body.getReader();
@@ -67,17 +73,46 @@ const stored = async (event, name) => {
     return old ?? pass(event, name, url, await reach(url));
 };
 
-/** The newest version of a page. The one seen last takes its place when there is no network, or none that answers in time. */
-const newest = async (event, name, key, patience) => {
-    const fresh = (async () => pass(event, name, key, await event.preloadResponse ?? await fetch(event.request)))();
-    event.waitUntil(fresh.catch(() => { /* handled below */ }));
-    const old = await (await caches.open(name)).match(key);
-    if (!old) return fresh;
-    return Promise.race([fresh, pause(patience).then(() => old)]).catch(() => old);
+const forget = async (name, isOld) => {
+    const cache = await caches.open(name);
+    for (const request of await cache.keys()) if (isOld(request, await cache.match(request))) await cache.delete(request);
 };
 
-const page = (event, url) => newest(event, PAGES, url.pathname, 3_000)
-    .catch(async () => await (await caches.open(PAGES)).match('/offline') ?? Response.error());
+/** The newest version. The copy that `find` gets takes its place when there is no network, or none that answers in time. */
+const newest = (event, name, key, patience, find) => {
+    const fresh = (async () => pass(event, name, key, await event.preloadResponse ?? await fetch(event.request)))();
+    event.waitUntil(fresh.catch(() => { /* handled below */ }));
+    // Asked for at once, before the new one takes its place.
+    const old = find(key);
+    const instead = async () => await old ?? fresh;
+    return Promise.race([fresh, pause(patience).then(instead)]).catch(instead);
+};
+
+/** A saved page, if its code is here too. Without it the page would show and do nothing. */
+const savedPage = async (path) => {
+    const old = await (await caches.open(PAGES)).match(path);
+    if (!old) return undefined;
+    const code = await caches.open(BUILD);
+    // Browsers of today never ask for the polyfills.
+    const needs = new Set((await old.clone().text()).match(/\/_next\/static\/(?!chunks\/polyfills)[^"'\\\s?]+\.(?:js|css)/g));
+    const found = await Promise.all([...needs].map((file) => code.match(new URL(file, location.origin).href)));
+    return found.every(Boolean) ? old : undefined;
+};
+
+const page = async (event, url) => {
+    let answer;
+    try {
+        answer = await newest(event, PAGES, url.pathname, 3_000, savedPage);
+    } catch {
+        return await (await caches.open(PAGES)).match('/offline') ?? Response.error();
+    }
+    // With a payload of another build Next would load the next page in full, and lose the files that go with it.
+    const build = buildOf(answer);
+    if (build) event.waitUntil(forget(PAYLOADS, (_, payload) => buildOf(payload) !== build));
+    return answer;
+};
+
+const savedPayload = async (path) => (await caches.open(PAYLOADS)).match(path);
 
 const receive = async (request) => {
     const files = (await request.formData()).getAll('files').filter((file) => file instanceof File);
@@ -94,26 +129,46 @@ self.addEventListener('fetch', (event) => {
     if (request.method === 'POST' && url.pathname === '/open') { event.respondWith(receive(request)); return; }
     if (request.method !== 'GET' || request.headers.has('range')) return;
     if (request.mode === 'navigate') event.respondWith(page(event, url));
-    // What Next loads instead of a page when someone follows a link. When it belongs to another build, Next loads the page.
-    else if (request.headers.get('rsc') === '1') event.respondWith(newest(event, PAYLOADS, url.pathname, 1_000));
+    // What Next loads instead of a page when someone follows a link.
+    else if (request.headers.get('rsc') === '1') event.respondWith(newest(event, PAYLOADS, url.pathname, 1_000, savedPayload));
     else if (url.pathname.startsWith('/_next/static/') && url.pathname !== LIST) event.respondWith(stored(event, BUILD));
     else if (/^\/(vendor|fonts)\//.test(url.pathname)) event.respondWith(stored(event, ENGINES));
 });
 
-/**
- * Saves all code, a few files at a time, and forgets the code of older builds. `scripts` are the files on screen: when
- * they are not in the list, a newer build is out, and an open page still needs its own.
- */
-const saveAll = async ({ pages, payloads, engines, scripts }, tell) => {
-    const { build, files } = await (await fetch(LIST, { cache: 'no-cache' })).json();
-    const hrefs = files.map((path) => new URL(path, location.origin).href);
-    const wanted = new Set(hrefs);
-    const isCurrent = scripts.every((href) => wanted.has(href));
-    const builds = await caches.open(BUILD);
-    const saved = await (await builds.match(SAVED))?.json();
-    if (saved?.build === build && (saved.pages || pages.length === 0)) { tell({ done: 1, total: 1 }); return; }
-    if (isCurrent) for (const { url } of await builds.keys()) if (!wanted.has(url)) await builds.delete(url);
+const savedBuild = async () => (await (await caches.open(BUILD)).match(SAVED))?.json();
 
+/** Forgets older versions once the newest is here in full. Not while another window is open: it may still need them. */
+const tidy = async ({ folders, scripts }) => {
+    const saved = await savedBuild();
+    if (saved && !scripts.every((href) => saved.files.includes(href))) return;
+    if ((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).length > 1) return;
+    await forget(ENGINES, ({ url }) => !pathOf(url).startsWith('/fonts/') && !folders.some((folder) => pathOf(url).startsWith(`${folder}/`)));
+    if (!saved) return;
+    const files = new Set(saved.files);
+    await forget(BUILD, ({ url }) => pathOf(url) !== SAVED && !files.has(url));
+    for (const name of [PAGES, PAYLOADS]) await forget(name, (_, response) => buildOf(response) !== saved.build);
+};
+
+/**
+ * Saves all code, a few files at a time, and new versions of the pages that are here already. `scripts` are the files on
+ * screen: when they are not in the list, the page is older than the site, and so is what it asks for.
+ */
+const saveAll = async ({ whole, pages, payloads, engines, folders, scripts }, tell) => {
+    const { build, files } = await (await reach(LIST, { cache: 'no-cache' })).json();
+    const hrefs = files.map((path) => new URL(path, location.origin).href);
+    if (!scripts.every((href) => hrefs.includes(href))) { tell({ outdated: true }); return; }
+    const saved = await savedBuild();
+    if (saved?.build === build && (saved.whole || !whole)) { tell({ done: 1, total: 1 }); return; }
+
+    const cache = await caches.open(PAGES);
+    const old = [];
+    for (const request of await cache.keys()) if (buildOf(await cache.match(request)) !== build) old.push(pathOf(request.url));
+    // Not through the cache of the browser, which would mix up pages and payloads: they have the same address.
+    const renew = async (path) => {
+        const response = await reach(path, { cache: 'reload' });
+        if (response.status === 200) await keep(PAGES, path, response);
+        else await cache.delete(path);
+    };
     const save = async (name, key, response) => {
         if (response.status !== 200) throw new Error(`${key}: ${response.status}`);
         await keep(name, key, response);
@@ -122,9 +177,9 @@ const saveAll = async ({ pages, payloads, engines, scripts }, tell) => {
     const jobs = [
         ...hrefs.map((href) => () => missing(BUILD, href)),
         ...engines.map((path) => () => missing(ENGINES, new URL(path, location.origin).href)),
-        // Not through the cache of the browser, which would mix them up with the pages at the same address.
-        ...payloads.map((path) => async () => save(PAYLOADS, path, await fetch(`${path}?_rsc=saved`, { headers: { rsc: '1' }, cache: 'no-store' }))),
-        ...pages.map((path) => async () => save(PAGES, path, await fetch(path, { cache: 'reload' }))),
+        ...payloads.map((path) => async () => save(PAYLOADS, path, await reach(`${path}?_rsc=saved`, { headers: { rsc: '1' }, cache: 'no-store' }))),
+        ...pages.map((path) => async () => save(PAGES, path, await reach(path, { cache: 'reload' }))),
+        ...old.filter((path) => !pages.includes(path)).map((path) => () => renew(path)),
     ];
     const total = jobs.length;
     let done = 0;
@@ -132,22 +187,12 @@ const saveAll = async ({ pages, payloads, engines, scripts }, tell) => {
         for (let job = jobs.shift(); job; job = jobs.shift()) {
             await job();
             done += 1;
-            if (done === total) await builds.put(SAVED, new Response(JSON.stringify({ build, pages: pages.length > 0 })));
-            if (done % 5 === 0 || done === total) tell({ done, total });
+            if (done % 5 === 0 && done < total) tell({ done, total });
         }
     }));
-};
-
-/** Forgets engines that were replaced, and the oldest code when a lot has added up. */
-const tidy = async ({ engines }) => {
-    const cache = await caches.open(ENGINES);
-    for (const { url } of await cache.keys()) {
-        const { pathname } = new URL(url);
-        if (!pathname.startsWith('/fonts/') && !engines.some((folder) => pathname.startsWith(`${folder}/`))) await cache.delete(url);
-    }
-    const builds = await caches.open(BUILD);
-    const all = await builds.keys();
-    if (all.length > 900) await Promise.all(all.slice(0, 300).map((key) => builds.delete(key)));
+    await (await caches.open(BUILD)).put(SAVED, new Response(JSON.stringify({ build, files: hrefs, whole })));
+    await tidy({ folders, scripts });
+    tell({ done, total });
 };
 
 self.addEventListener('message', (event) => {

@@ -1,7 +1,12 @@
+import { randomUUID } from 'node:crypto';
+
 import type { NextConfig } from 'next';
 import type { webpack } from 'next/dist/compiled/webpack/webpack';
 
 const isProduction = process.env.NODE_ENV === 'production';
+
+// The service worker reads the build from this header, to keep pages and the code they need together.
+const build = process.env.PDFSUITE_BUILD ??= randomUUID();
 
 // Everything runs from this origin. Next's inline bootstrap needs 'unsafe-inline';
 // WebAssembly (pdf.js, qpdf, Tesseract, LibreOffice) needs 'wasm-unsafe-eval', and
@@ -54,6 +59,7 @@ class OfflineList {
 }
 
 const nextConfig: NextConfig = {
+    generateBuildId: () => build,
     devIndicators: false,
     // The pages learn at build time whether the cloud is set up, so they need not ask. The key stays on the server.
     env: { CLOUD_AI: process.env.ANTHROPIC_API_KEY ? 'on' : 'off' },
@@ -77,7 +83,7 @@ const nextConfig: NextConfig = {
     },
     async headers() {
         return [
-            { source: '/:path*', headers: securityHeaders },
+            { source: '/:path*', headers: [...securityHeaders, { key: 'X-Build', value: build }] },
             // Engines get a new address when they change. A font in public/fonts that changes needs a new name.
             { source: '/:folder(vendor|fonts)/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
             { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
