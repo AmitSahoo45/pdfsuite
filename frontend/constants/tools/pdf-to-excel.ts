@@ -24,7 +24,7 @@ export const pdfToExcelTool: ToolDefinition = {
     faqs: [
         {
             question: 'Can I calculate with the numbers?',
-            answer: 'Yes. Printed numbers and dates are turned into real values. You can turn this off to keep them as text.',
+            answer: 'Yes. Printed numbers and dates are turned into real values. When the tables do not show whether 1.234 is more than a thousand or a little more than one, or a column does not show whether 03/04 is in March or April, the cell stays text. You can also turn this off to keep everything as text.',
         },
         {
             question: 'What happens with a table that runs over several pages?',
