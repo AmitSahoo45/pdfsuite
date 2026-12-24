@@ -63,7 +63,8 @@ const NameField = ({ file, name, onName }: { file: ResultFile; name: string; onN
     return (
         <span className="flex min-w-0 items-baseline rounded-md border-2 border-transparent px-1.5 hover:border-rule-strong focus-within:border-ink">
             <input
-                aria-label="File name" value={name} spellCheck={false} onChange={(event) => onName(event.target.value)}
+                // The size is for browsers that do not fit a field to its text yet.
+                aria-label="File name" value={name} size={name.length || 1} spellCheck={false} onChange={(event) => onName(event.target.value)}
                 className="field-sizing-content min-w-6 max-w-full truncate bg-transparent py-1 font-semibold focus:outline-none"
             />
             <span className="shrink-0 text-ink-soft">{extension}</span>
