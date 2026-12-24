@@ -56,6 +56,13 @@ const FLAG_NO_VIEW = 1 << 5;
 
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 
+/** Makes viewers show an annotation that was hidden. */
+export const showAnnotation = (annotation: PDFDict): void => {
+    const flags = annotation.lookup(PDFName.of('F'));
+    if (flags instanceof PDFNumber)
+        annotation.set(PDFName.of('F'), PDFNumber.of(flags.asNumber() & ~(FLAG_HIDDEN | FLAG_NO_VIEW)));
+};
+
 interface Appearance {
     ref: PDFRef;
     stream: PDFStream;
@@ -133,7 +140,7 @@ const readAppearance = (context: PDFContext, annotation: PDFDict): Appearance | 
     };
 };
 
-const readEntry = (context: PDFContext, item: PDFObject): AnnotationEntry => {
+const readEntry = (context: PDFContext, item: PDFObject, withLayers = false): AnnotationEntry => {
     const dict = context.lookup(item);
     if (!(dict instanceof PDFDict))
         return { item, dict: null, rect: null, appearance: null };
@@ -147,7 +154,7 @@ const readEntry = (context: PDFContext, item: PDFObject): AnnotationEntry => {
         && PAINTABLE_SUBTYPES.has(subtype.decodeText())
         && (flagBits & (FLAG_HIDDEN | FLAG_NO_VIEW)) === 0
         // Whether a layer is visible is up to the viewer: leave such annotations to it.
-        && dict.get(PDFName.of('OC')) === undefined;
+        && (withLayers || dict.get(PDFName.of('OC')) === undefined);
 
     return {
         item,
@@ -248,20 +255,80 @@ const removeWidgetFromForm = (doc: PDFDocument, widgetRef: PDFRef, widget: PDFDi
     }
 };
 
-/** Makes an appearance stream usable as a form XObject of the page. */
-const prepareForm = (doc: PDFDocument, annotation: PDFDict, { stream }: Appearance): void => {
+/** Makes an appearance stream usable as a form XObject of the page, and returns the one to draw. */
+const prepareForm = (doc: PDFDocument, annotation: PDFDict, appearance: Appearance): PDFRef => {
     const { context } = doc;
+    // On its layer, the drawing shows when the annotation did. Others can share the drawing without the layer.
+    const layer = annotation.get(PDFName.of('OC'));
+    const stream = layer ? appearance.stream.clone(context) : appearance.stream;
+    const ref = layer ? context.register(stream) : appearance.ref;
+    if (layer)
+        stream.dict.set(PDFName.of('OC'), layer);
     stream.dict.set(PDFName.of('Type'), PDFName.of('XObject'));
     stream.dict.set(PDFName.of('Subtype'), PDFName.of('Form'));
 
     // Field appearances often use the form's fonts without listing them. Viewers look them up in
     // the form; painted from the page, the appearance needs them in its own resources.
     if (annotation.get(PDFName.of('Subtype')) !== PDFName.of('Widget') || stream.dict.has(PDFName.of('Resources')))
-        return;
+        return ref;
     const acroForm = context.lookup(doc.catalog.get(PDFName.of('AcroForm')));
     const resources = acroForm instanceof PDFDict ? acroForm.get(PDFName.of('DR')) : undefined;
     if (resources)
         stream.dict.set(PDFName.of('Resources'), resources);
+    return ref;
+};
+
+/**
+ * Paints the chosen annotations into the page content, the lowest first, and removes them. One
+ * without an appearance, or a hidden one, is only removed.
+ */
+const paintAndRemove = (doc: PDFDocument, page: PDFPage, annots: PDFArray, entries: AnnotationEntry[], chosen: boolean[]): void => {
+    const operators: PDFOperator[] = [];
+    const removed = new Set<PDFObject>();
+    entries.forEach(({ item, dict, rect, appearance }, index) => {
+        if (!chosen[index] || !dict)
+            return;
+
+        if (rect && appearance) {
+            const name = page.node.newXObject('Annot', prepareForm(doc, dict, appearance));
+            const [a, b, c, d, e, f] = appearancePlacement(rect, appearance.bbox, appearance.matrix);
+            operators.push(
+                pushGraphicsState(),
+                concatTransformationMatrix(a, b, c, d, e, f),
+                drawObject(name),
+                popGraphicsState(),
+            );
+        }
+
+        removed.add(item);
+        const popup = dict.get(PDFName.of('Popup'));
+        if (popup)
+            removed.add(popup);
+        if (item instanceof PDFRef && dict.get(PDFName.of('Subtype')) === PDFName.of('Widget'))
+            removeWidgetFromForm(doc, item, dict);
+    });
+    if (operators.length > 0)
+        page.pushOperators(...operators);
+
+    // Pop-ups that point back at a removed annotation go with it.
+    entries.forEach(({ item, dict }) => {
+        const parent = dict?.get(PDFName.of('Parent'));
+        if (parent && dict?.get(PDFName.of('Subtype')) === PDFName.of('Popup') && removed.has(parent))
+            removed.add(item);
+    });
+    for (let index = annots.size() - 1; index >= 0; index--) {
+        if (removed.has(annots.get(index)))
+            annots.remove(index);
+    }
+};
+
+/** Turns every form field of a page into page content. Fields that viewers do not show are not drawn. */
+export const flattenFields = (doc: PDFDocument, page: PDFPage): void => {
+    const annots = doc.context.lookup(page.node.get(PDFName.of('Annots')));
+    if (!(annots instanceof PDFArray))
+        return;
+    const entries = annots.asArray().map((item) => readEntry(doc.context, item, true));
+    paintAndRemove(doc, page, annots, entries, entries.map(({ dict }) => dict?.get(PDFName.of('Subtype')) === PDFName.of('Widget')));
 };
 
 /**
@@ -291,43 +358,6 @@ export const flattenAnnotationsUnder = (doc: PDFDocument, page: PDFPage, areas: 
                 chosen[lower] = true;
         }
     }
-    if (!chosen.includes(true))
-        return;
-
-    const operators: PDFOperator[] = [];
-    const removed = new Set<PDFObject>();
-    entries.forEach((entry, index) => {
-        const { item, dict, rect, appearance } = entry;
-        if (!chosen[index] || !dict || !rect || !appearance)
-            return;
-
-        prepareForm(doc, dict, appearance);
-        const name = page.node.newXObject('Annot', appearance.ref);
-        const [a, b, c, d, e, f] = appearancePlacement(rect, appearance.bbox, appearance.matrix);
-        operators.push(
-            pushGraphicsState(),
-            concatTransformationMatrix(a, b, c, d, e, f),
-            drawObject(name),
-            popGraphicsState(),
-        );
-
-        removed.add(item);
-        const popup = dict.get(PDFName.of('Popup'));
-        if (popup)
-            removed.add(popup);
-        if (item instanceof PDFRef && dict.get(PDFName.of('Subtype')) === PDFName.of('Widget'))
-            removeWidgetFromForm(doc, item, dict);
-    });
-    page.pushOperators(...operators);
-
-    // Pop-ups that point back at a removed annotation go with it.
-    entries.forEach(({ item, dict }) => {
-        const parent = dict?.get(PDFName.of('Parent'));
-        if (parent && dict?.get(PDFName.of('Subtype')) === PDFName.of('Popup') && removed.has(parent))
-            removed.add(item);
-    });
-    for (let index = annots.size() - 1; index >= 0; index--) {
-        if (removed.has(annots.get(index)))
-            annots.remove(index);
-    }
+    if (chosen.includes(true))
+        paintAndRemove(doc, page, annots, entries, chosen);
 };

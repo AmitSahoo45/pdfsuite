@@ -1,3 +1,4 @@
+import { SIGNATURE_WARNING, hasDigitalSignature } from '@/lib/digitalSignature';
 import { pdfToViewport } from '@/lib/editCoords';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { stripText } from '@/lib/stripText';
@@ -11,7 +12,7 @@ import { type EditOptions } from './options';
 export { DEFAULT_EDIT_OPTIONS, type EditOptions } from './options';
 
 export const applyOverlays = (suffix: string): Operation<EditOptions> => (files, { overlays, images, removed = [] }, context) =>
-    eachFile(files, context, 'Saving', async (file, _index, report) => {
+    eachFile(files, context, 'Saving', async (file, _index, report, warn) => {
         if (overlays.length + removed.length === 0) throw new Error(suffix === 'signed' ? 'Place a signature on a page first.' : 'Nothing was changed yet.');
         const doc = await loadUnprotectedPdf(await readBytes(file));
         const pageLayouts = pageLayoutsOf(doc);
@@ -28,6 +29,7 @@ export const applyOverlays = (suffix: string): Operation<EditOptions> => (files,
             sourceBytes, overlays, images, pageLayouts, originalFilename: file.name,
             signal: context.signal, onProgress: ({ completed, total }) => report(completed / total),
         });
+        if (hasDigitalSignature(doc)) warn(SIGNATURE_WARNING);
         return pdfOutput(file.name, suffix, bytes);
     });
 

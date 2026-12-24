@@ -56,6 +56,10 @@ const valueOf = (field: PDFField): FieldValue => {
     return '';
 };
 
+/** Whether this is an Adobe LiveCycle form. Ask before readFormFields() or getForm(), which take that part out. */
+export const hasXfa = (doc: PDFDocument): boolean =>
+    doc.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict)?.has(PDFName.of('XFA')) ?? false;
+
 export const readFormFields = (doc: PDFDocument): FormFieldInfo[] => {
     if (!doc.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict)) return [];
     const pages = doc.getPages();

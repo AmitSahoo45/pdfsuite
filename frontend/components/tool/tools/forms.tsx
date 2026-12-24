@@ -24,6 +24,8 @@ interface Options {
     mode: 'fill' | 'add';
     /** Null until the form was read. */
     fields: FormFieldInfo[] | null;
+    /** An Adobe LiveCycle form without normal fields, which the tool refuses. */
+    liveCycle: boolean;
     values: Record<string, FieldValue>;
     add: NewField[];
     kind: o.NewField['kind'];
@@ -79,9 +81,12 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
         if (!ready || options.fields) return;
         let gone = false;
         (async () => {
-            const [{ loadUnprotectedPdf }, { readFormFields }] = await Promise.all([import('@/lib/pdfEncryption'), import('@/lib/formFields')]);
-            const fields = readFormFields(await loadUnprotectedPdf(new Uint8Array(await file.blob.arrayBuffer())));
-            if (!gone) onChange({ fields, mode: fields.length > 0 ? 'fill' : 'add' });
+            const [{ loadUnprotectedPdf }, { hasXfa, readFormFields }] = await Promise.all([import('@/lib/pdfEncryption'), import('@/lib/formFields')]);
+            const form = await loadUnprotectedPdf(new Uint8Array(await file.blob.arrayBuffer()));
+            const xfa = hasXfa(form);
+            const fields = readFormFields(form);
+            const liveCycle = xfa && fields.length === 0;
+            if (!gone) onChange({ fields, liveCycle, mode: fields.length > 0 || liveCycle ? 'fill' : 'add' });
         })().catch(() => { if (!gone) { onChange({ fields: [], mode: 'add' }); setProblem('The fields of this form could not be read. You can still add new ones.'); } });
         return () => { gone = true; };
     }, [file.blob, onChange, options.fields, ready]);
@@ -137,6 +142,7 @@ const Stage = ({ files, options, onChange, actions }: StageProps<Options>) => {
 };
 
 const Panel = ({ options, onChange }: PanelProps<Options>) => {
+    if (options.liveCycle) return <p role="alert">This is an Adobe LiveCycle form, which this tool cannot fill in. Open it in Adobe Acrobat.</p>;
     const fields = options.fields ?? [];
     const filled = fields.filter((field) => { const value = options.values[field.name] ?? field.value; return Array.isArray(value) ? value.length > 0 : Boolean(value); }).length;
     const missing = fields.filter((field) => field.required && !(options.values[field.name] ?? field.value));
@@ -171,10 +177,11 @@ const Panel = ({ options, onChange }: PanelProps<Options>) => {
 };
 
 const ui: ToolUi<Options> = {
-    defaults: { mode: 'fill', fields: null, values: {}, add: [], kind: 'text', selected: null, flatten: false },
+    defaults: { mode: 'fill', fields: null, liveCycle: false, values: {}, add: [], kind: 'text', selected: null, flatten: false },
     action: 'Save PDF',
     problem: (_files, options) => {
         if (options.fields === null) return 'Looking for fields.';
+        if (options.liveCycle) return 'Choose another file.';
         if (options.fields.length + options.add.length === 0) return 'Add a field first.';
         return Object.keys(options.values).length + options.add.length === 0 && !options.flatten ? 'Nothing was filled in or added yet.' : null;
     },

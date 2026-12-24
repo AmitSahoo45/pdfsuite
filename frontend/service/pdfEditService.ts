@@ -69,6 +69,8 @@ export interface FlattenEditedPdfOptions {
         regular: Uint8Array;
         bold: Uint8Array;
     };
+    /** The drawing goes behind the page afterwards, so form fields and stamps can stay as they are. */
+    behindPage?: boolean;
 }
 
 export interface FlattenEditedPdfResult {
@@ -518,6 +520,7 @@ export const flattenEditedPdf = async ({
     signal,
     onProgress,
     fonts,
+    behindPage = false,
 }: FlattenEditedPdfOptions): Promise<FlattenEditedPdfResult> => {
     throwIfAborted(signal);
 
@@ -568,10 +571,12 @@ export const flattenEditedPdf = async ({
             // Viewers draw annotations (form fields, stamps, comments) above the page content. The
             // annotations the edits cover become page content first, so the edits stay on top of
             // them, as the editor shows.
-            const areas = pageOverlays
-                .map((overlay) => overlayArea(layout, overlay, textLines.get(overlay)?.length ?? 1))
-                .filter((area): area is PdfBox => area !== null);
-            flattenAnnotationsUnder(pdfDoc, page, areas);
+            if (!behindPage) {
+                const areas = pageOverlays
+                    .map((overlay) => overlayArea(layout, overlay, textLines.get(overlay)?.length ?? 1))
+                    .filter((area): area is PdfBox => area !== null);
+                flattenAnnotationsUnder(pdfDoc, page, areas);
+            }
 
             for (const overlay of pageOverlays) {
                 throwIfAborted(signal);

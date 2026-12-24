@@ -24,13 +24,13 @@ export const messageOf = (error: unknown, fallback = 'This file could not be pro
 
 /**
  * Runs `work` on each file. A file that fails becomes a warning, so one bad file does not lose the
- * others; when every file fails, the first reason is thrown.
+ * others; when every file fails, the first reason is thrown. `warn` adds a warning about a file that worked.
  */
 export const eachFile = async (
     files: OperationFile[],
     { signal, onProgress }: OperationContext,
     verb: string,
-    work: (file: OperationFile, index: number, report: (fraction: number, detail?: string) => void) => Promise<OperationOutput | OperationOutput[]>,
+    work: (file: OperationFile, index: number, report: (fraction: number, detail?: string) => void, warn: (text: string) => void) => Promise<OperationOutput | OperationOutput[]>,
 ): Promise<Required<Pick<OperationResult, 'outputs' | 'warnings'>>> => {
     const outputs: OperationOutput[] = [];
     const warnings: string[] = [];
@@ -43,14 +43,15 @@ export const eachFile = async (
             label: detail ?? `${verb} ${file.name}`,
             fraction: (index + Math.min(1, Math.max(0, fraction))) / files.length,
         });
+        const warn = (text: string) => { warnings.push(files.length > 1 ? `${file.name}: ${text}` : text); };
         report(0);
         try {
-            const made = await work(file, index, report);
+            const made = await work(file, index, report, warn);
             outputs.push(...(Array.isArray(made) ? made : [made]));
         } catch (error) {
             if (isAbortError(error)) throw error;
             failure ??= error;
-            warnings.push(files.length > 1 ? `${file.name}: ${messageOf(error)}` : messageOf(error));
+            warn(messageOf(error));
         }
     }
 

@@ -17,7 +17,8 @@ export const run: Operation<ProtectOptions> = (files, options, context) => {
         // Giving the open password owner rights would let everyone who opens the file lift the limits.
         const owner = options.ownerPassword || (restricted ? randomPassword() : options.password);
         const { output, messages } = await runQpdf(await readBytes(file), [
-            'input.pdf', '--encrypt', options.password, owner, '256',
+            // With their names, because qpdf reads a bare "-abc" as an option and "@abc" as a file of options.
+            'input.pdf', '--encrypt', `--user-password=${options.password}`, `--owner-password=${owner}`, '--bits=256',
             `--print=${options.allowPrint ? 'full' : 'none'}`,
             `--extract=${options.allowCopy ? 'y' : 'n'}`,
             `--modify=${options.allowEdit ? 'all' : 'none'}`,

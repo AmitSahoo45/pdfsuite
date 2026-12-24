@@ -32,7 +32,7 @@ export const formsTool: ToolDefinition = {
         },
         {
             question: 'Why does it refuse some government forms?',
-            answer: 'Forms made with Adobe LiveCycle (XFA) can only be filled in with Adobe Acrobat.',
+            answer: 'Some of them are made with Adobe LiveCycle (XFA) and have no normal form fields. Open those in Adobe Acrobat.',
         },
     ],
     next: ['sign', 'protect', 'compress'],

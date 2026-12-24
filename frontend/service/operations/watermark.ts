@@ -1,5 +1,6 @@
 import { PDFArray, PDFDocument, PDFName } from 'pdf-lib';
 
+import { SIGNATURE_WARNING, hasDigitalSignature } from '@/lib/digitalSignature';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { watermarkOverlays } from '@/lib/marks';
 import { flattenEditedPdf } from '@/service/pdfEditService';
@@ -28,9 +29,10 @@ export const run: Operation<WatermarkOptions> = (files, options, context) => {
     if (options.kind === 'text' && !options.text.trim()) throw new Error('Type the watermark text first.');
     if (options.kind === 'image' && !options.image) throw new Error('Choose the watermark image first.');
 
-    return eachFile(files, context, 'Marking', async (file, _index, report) => {
+    return eachFile(files, context, 'Marking', async (file, _index, report, warn) => {
         const sourceBytes = await readBytes(file);
-        const pageLayouts = pageLayoutsOf(await loadUnprotectedPdf(sourceBytes));
+        const doc = await loadUnprotectedPdf(sourceBytes);
+        const pageLayouts = pageLayoutsOf(doc);
         const chosen = pagesFromRange(options.ranges, pageLayouts.length);
         const { bytes } = await flattenEditedPdf({
             sourceBytes,
@@ -38,9 +40,11 @@ export const run: Operation<WatermarkOptions> = (files, options, context) => {
             images: options.image ? { watermark: options.image } : {},
             overlays: chosen.flatMap((page) => watermarkOverlays(options, pageLayouts[page])),
             originalFilename: file.name,
+            behindPage: options.layer === 'under',
             signal: context.signal,
             onProgress: ({ completed, total }) => report(completed / total),
         });
+        if (hasDigitalSignature(doc)) warn(SIGNATURE_WARNING);
         return pdfOutput(file.name, 'watermarked', options.layer === 'under' ? await moveBehindContent(bytes, chosen) : bytes);
     });
 };

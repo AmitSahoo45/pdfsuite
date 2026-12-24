@@ -1,9 +1,11 @@
-import { PDFCheckBox, PDFDict, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFTextField, StandardFonts, rgb, type PDFDocument, type PDFFont } from 'pdf-lib';
+import { PDFBool, PDFCheckBox, PDFDict, PDFDropdown, PDFName, PDFOptionList, PDFRadioGroup, PDFTextField, StandardFonts, rgb, type PDFDocument, type PDFField, type PDFFont } from 'pdf-lib';
 
+import { SIGNATURE_WARNING, hasDigitalSignature } from '@/lib/digitalSignature';
+import { flattenFields, showAnnotation } from '@/lib/editAnnotationFlatten';
 import { viewportRectToPdfDraw } from '@/lib/editCoords';
 import { loadAsset } from '@/lib/engineAssets';
 import { fontkit } from '@/lib/fontkit';
-import type { FieldValue } from '@/lib/formFields';
+import { hasXfa } from '@/lib/formFields';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { scriptFontPath, scriptsIn } from '@/lib/scriptFonts';
 import type { Operation } from '@/types/operation';
@@ -33,13 +35,36 @@ const fontPicker = (doc: PDFDocument) => {
     };
 };
 
+/** Locking keeps only what is drawn, and some programs write an answer without drawing it. `stale`: the file says its pictures are old. */
+const drawAnswer = async (field: PDFField, stale: boolean, fontFor: (text: string) => Promise<PDFFont>): Promise<void> => {
+    const widgets = field.acroField.getWidgets();
+    const undrawn = widgets.some(({ dict }) => !dict.lookupMaybe(PDFName.of('AP'), PDFDict)?.lookup(PDFName.of('N')));
+    if (field instanceof PDFCheckBox || field instanceof PDFRadioGroup) {
+        const off = PDFName.of('Off');
+        const value = field.acroField.V();
+        if (!(value instanceof PDFName)) return;
+        if (undrawn && value !== off) field.updateAppearances();
+        // Without a picture for the value, viewers go on showing the state the box is in.
+        if (value !== off && !widgets.some((widget) => widget.getOnValue() === value)) return;
+        for (const widget of widgets) widget.setAppearanceState(value !== off && widget.getOnValue() === value ? value : off);
+    } else if ((undrawn || stale) && field instanceof PDFTextField) {
+        if (field.isRichFormatted()) field.disableRichFormatting();
+        field.updateAppearances(await fontFor(field.getText() ?? ''));
+    } else if ((undrawn || stale) && (field instanceof PDFDropdown || field instanceof PDFOptionList)) {
+        field.updateAppearances(await fontFor([...field.getOptions(), ...field.getSelected()].join('')));
+    }
+};
+
 export const run: Operation<FormsOptions> = async (files, options, context) => {
     let filled = 0;
-    const result = await eachFile(files, context, 'Filling in', async (file, _index, report) => {
+    const result = await eachFile(files, context, 'Filling in', async (file, _index, report, warn) => {
         const doc = await loadUnprotectedPdf(await readBytes(file));
         const layouts = pageLayoutsOf(doc);
         const pages = doc.getPages();
+        // Read first: getForm() takes the XFA part out.
+        const xfa = hasXfa(doc);
         const form = doc.getForm();
+        if (xfa && form.getFields().length === 0) throw new Error(`${file.name} is an Adobe LiveCycle form, which this tool cannot fill in. Open it in Adobe Acrobat.`);
         const fontFor = fontPicker(doc);
         const taken = new Set(form.getFields().map((field) => field.getName()));
 
@@ -87,10 +112,7 @@ export const run: Operation<FormsOptions> = async (files, options, context) => {
         }
 
         const fields = form.getFields();
-        if (fields.length === 0) {
-            if (doc.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict)?.has(PDFName.of('XFA'))) throw new Error(`${file.name} is an Adobe LiveCycle form. Only Adobe Acrobat can fill that kind in.`);
-            throw new Error(`${file.name} has no form fields. Add some, or use Edit PDF to write on the page.`);
-        }
+        if (fields.length === 0) throw new Error(`${file.name} has no form fields. Add some, or use Edit PDF to write on the page.`);
         for (let index = 0; index < fields.length; index += 1) {
             const field = fields[index];
             report(index / fields.length);
@@ -121,7 +143,19 @@ export const run: Operation<FormsOptions> = async (files, options, context) => {
                 field.updateAppearances(await fontFor(field.getOptions().join('')));
             }
         }
-        if (options.flatten) form.flatten({ updateFieldAppearances: false });
+        if (hasDigitalSignature(doc)) warn(SIGNATURE_WARNING);
+        if (options.flatten) {
+            const stale = form.acroForm.dict.lookup(PDFName.of('NeedAppearances')) === PDFBool.True;
+            for (const field of fields) {
+                await drawAnswer(field, stale, fontFor);
+                // Forms hide some fields until a box is ticked. What was typed there has to show.
+                if (options.values[field.getName()]) for (const { dict } of field.acroField.getWidgets()) showAnnotation(dict);
+            }
+            for (const page of pages) flattenFields(doc, page);
+            // The values would otherwise stay in the file, also those of hidden fields.
+            for (const { ref } of fields) doc.context.delete(ref);
+            doc.catalog.delete(PDFName.of('AcroForm'));
+        }
         return pdfOutput(file.name, options.flatten ? 'final' : 'filled', await doc.save({ updateFieldAppearances: false }));
     });
     return { ...result, facts: [{ label: 'Fields filled in', value: String(filled) }] };
