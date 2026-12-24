@@ -16,7 +16,11 @@ const post = async <Answer>(path: string, body: unknown, signal?: AbortSignal): 
     return data;
 };
 
-const downloading = ({ onProgress }: OperationContext) => (share: number) => onProgress({ label: 'Getting the AI model of your browser. This happens once.', fraction: share });
+/** The first time, a browser needs up to a minute before it says how far its download is. */
+const starting = ({ onProgress }: OperationContext) => {
+    onProgress({ label: 'Starting the AI of your browser. The first time takes a few minutes.', fraction: null });
+    return (share: number) => onProgress({ label: 'Getting the AI model of your browser. This happens once.', fraction: share });
+};
 
 /** Groups pieces that follow each other until a group is full. */
 export const batchesOf = (segments: TextSegment[], size: number, most = 200): TextSegment[][] => {
@@ -46,7 +50,7 @@ export interface Translated {
 export const startTranslator = (source: string, target: string, context: OperationContext): Promise<DeviceTranslator> => {
     const found = translatorApi();
     if (!found) return Promise.reject(new Error('This browser has no built-in translator.'));
-    return startModel(found, { sourceLanguage: source, targetLanguage: target }, context.signal, downloading(context));
+    return startModel(found, { sourceLanguage: source, targetLanguage: target }, context.signal, starting(context));
 };
 
 export const translateOnDevice = async (translator: DeviceTranslator, { segments }: DocumentText, { signal, onProgress }: OperationContext): Promise<Translated> => {
@@ -144,8 +148,8 @@ export const startSummarizers = async (length: SummaryLength, source: string | n
     if (!found) throw new Error('This browser has no built-in summarizer.');
     // Both are asked for at once, while the click still counts.
     const [points, overview] = await Promise.all([
-        startModel(found, summarizerSettings('key-points', pageCount > 12 ? 'short' : length, source, language), context.signal, downloading(context)),
-        startModel(found, summarizerSettings('tldr', length, source, language), context.signal, downloading(context)),
+        startModel(found, summarizerSettings('key-points', pageCount > 12 ? 'short' : length, source, language), context.signal, starting(context)),
+        startModel(found, summarizerSettings('tldr', length, source, language), context.signal, starting(context)),
     ]);
     return { points, overview };
 };
