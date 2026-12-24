@@ -6,6 +6,9 @@ let scripts: Script[];
 /** What becomes of the script of the check: it answers, it is blocked, or it loads and never says anything. */
 let script: 'answers' | 'blocked' | 'silent';
 const answer = () => { (globalThis as unknown as { V_C: { push: (proof: object) => void } }).V_C.push({ b: 0, v: '1', e: 'proof', d: 0 }); };
+/** The visitor goes to another tab, or comes back. */
+let page: EventTarget;
+const turn = (hidden: boolean) => { Object.assign(document, { hidden }); page.dispatchEvent(new Event('visibilitychange')); };
 /** Requests that left the page. */
 const left: { path: string; proof: string | null; body: unknown }[] = [];
 let fetchAsPerson: typeof import('@/lib/realBrowser').fetchAsPerson;
@@ -16,7 +19,9 @@ beforeEach(async () => {
     left.length = 0;
     vi.stubGlobal('window', globalThis);
     vi.stubGlobal('location', new URL('https://pdfsuite.test/translate-pdf'));
-    vi.stubGlobal('addEventListener', () => { });
+    page = new EventTarget();
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+    vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
     vi.stubGlobal('V_C', undefined);
     vi.stubGlobal('XMLHttpRequest', class { open() { } send() { } setRequestHeader() { } });
     vi.stubGlobal('document', {
@@ -83,6 +88,71 @@ describe('proof of a real browser', () => {
         answer();
         await vi.advanceTimersByTimeAsync(1000);
         expect(left).toHaveLength(0);
+    });
+
+    it('waits in the background as long as the check needs there', async () => {
+        vi.useFakeTimers();
+        script = 'silent';
+        turn(true);
+        const asking = ask();
+        asking.catch(() => { });
+        await vi.advanceTimersByTimeAsync(90_000);
+        answer();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(left).toHaveLength(1);
+        expect(left[0].proof).toContain('proof');
+        expect((await asking).ok).toBe(true);
+    });
+
+    it.each([
+        ['the visitor comes back', () => { turn(true); turn(false); }],
+        ['the connection comes back', () => { page.dispatchEvent(new Event('online')); }],
+    ])('starts over when %s, and still sends only once', async (_, happens) => {
+        vi.useFakeTimers();
+        script = 'silent';
+        const asking = Promise.all([ask(), ask()]);
+        await vi.advanceTimersByTimeAsync(5000);
+        // The check has its own ears for this. It forgets who is waiting.
+        script = 'answers';
+        happens();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(left).toHaveLength(2);
+        expect((await asking).map(({ ok }) => ok)).toEqual([true, true]);
+        answer();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(left).toHaveLength(2);
+    });
+
+    it('gives up a while after the visitor came back, when the check still never ends', async () => {
+        vi.useFakeTimers();
+        script = 'silent';
+        turn(true);
+        let failure = '';
+        void ask().catch(({ message }: Error) => { failure = message; });
+        await vi.advanceTimersByTimeAsync(300_000);
+        expect(failure).toBe('');
+        turn(false);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(failure).toContain('blockers');
+        expect(left).toHaveLength(0);
+    });
+
+    it('does not send a second time when the visitor comes back while Claude works', async () => {
+        vi.useFakeTimers();
+        const outside = fetch;
+        vi.stubGlobal('fetch', async (path: string, settings: RequestInit) => {
+            const answered = await outside(path, settings);
+            await new Promise((done) => setTimeout(done, 60_000));
+            return answered;
+        });
+        const asking = ask();
+        await vi.advanceTimersByTimeAsync(10_000);
+        turn(true);
+        turn(false);
+        page.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(100_000);
+        expect((await asking).ok).toBe(true);
+        expect(left).toHaveLength(1);
     });
 
     it('lets Claude work for minutes once the request has left', async () => {
