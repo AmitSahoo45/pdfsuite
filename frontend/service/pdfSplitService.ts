@@ -1,5 +1,6 @@
 import { degrees, PDFDocument } from 'pdf-lib';
 
+import { FileGoneError, readChosen } from '@/lib/chosenFile';
 import { SIGNATURE_WARNING } from '@/lib/digitalSignature';
 import { openPages } from '@/lib/pageCopies';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
@@ -86,6 +87,7 @@ export const splitPdfFiles = async ({
     const outputs: SplitOutputFile[] = [];
     const total = files.length;
     let completed = 0;
+    let gone: FileGoneError | null = null;
 
     const mergedDoc = mergeOutputs ? await PDFDocument.create() : null;
 
@@ -94,7 +96,7 @@ export const splitPdfFiles = async ({
 
         const fileMeta = files[fileIndex];
         try {
-            const sourceBytes = await fileMeta.file.arrayBuffer();
+            const sourceBytes = await readChosen(fileMeta.file);
             throwIfAborted(signal);
 
             const sourceDoc = await loadUnprotectedPdf(sourceBytes);
@@ -153,6 +155,8 @@ export const splitPdfFiles = async ({
         } catch (error) {
             if (isAbortError(error))
                 throw error;
+            if (error instanceof FileGoneError)
+                gone ??= error;
 
             warnings.push({
                 fileName: fileMeta.name,
@@ -184,7 +188,7 @@ export const splitPdfFiles = async ({
     }
 
     if (outputs.length === 0)
-        throw new Error('No output files were generated. Check your split settings.');
+        throw gone ?? new Error('No output files were generated. Check your split settings.');
 
     return {
         outputs,

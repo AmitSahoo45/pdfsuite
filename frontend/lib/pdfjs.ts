@@ -1,5 +1,6 @@
 import { addMissing } from './addMissing.mjs';
 import { MAX_CANVAS_PIXELS, createCanvas, get2d, prepareCanvas, type AnyCanvas } from './canvas';
+import { readChosen } from './chosenFile';
 import { ConnectionError } from './connection';
 import { ENGINES, assetBase, loadAsset, runsInNode } from './engineAssets';
 import { yieldToPage } from './yieldToPage';
@@ -106,7 +107,7 @@ export const warmPdfjs = async (): Promise<void> => {
 export const openPdfjs = async (source: Uint8Array | Blob, password?: string, textOnly = false): Promise<PdfjsDocument> => {
     const pdfjs = await loadPdfjs();
     // pdf.js hands the bytes to its worker, so it gets a copy of an array that someone else holds.
-    const data = source instanceof Blob ? new Uint8Array(await source.arrayBuffer()) : source.slice();
+    const data = source instanceof Blob ? new Uint8Array(await readChosen(source)) : source.slice();
     const shared = runsInNode ? null : engineOf(pdfjs);
     const task = pdfjs.getDocument({
         data,

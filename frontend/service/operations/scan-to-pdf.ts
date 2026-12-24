@@ -1,6 +1,7 @@
 import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState } from 'pdf-lib';
 
 import { createCanvas, decodeImage, encodeCanvas, get2d, prepareCanvas, releaseCanvas } from '@/lib/canvas';
+import { readChosen } from '@/lib/chosenFile';
 import { FULL_FRAME, clean, findCorners, packBits, straighten, type Corners, type Pixels, type ScanFilter } from '@/lib/scan';
 import { prepareImageFileForPdf } from '@/lib/imagePrepare';
 import { savePdf } from '@/lib/savePdf';
@@ -36,7 +37,7 @@ export const pixelsOf = async (bytes: Uint8Array, type: string, maxEdge: number,
 
 /** Finds the paper in one photo. Used by the corner editor as well. */
 export const detectCorners = async (blob: Blob, rotation = 0): Promise<Corners> =>
-    findCorners(await pixelsOf(new Uint8Array(await blob.arrayBuffer()), blob.type, 400, rotation)) ?? FULL_FRAME;
+    findCorners(await pixelsOf(new Uint8Array(await readChosen(blob)), blob.type, 400, rotation)) ?? FULL_FRAME;
 
 const readPhoto = async (file: OperationFile): Promise<Pixels> => {
     const bytes = await readBytes(file);

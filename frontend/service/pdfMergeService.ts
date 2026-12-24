@@ -1,5 +1,6 @@
 import { degrees, PDFDocument } from 'pdf-lib';
 
+import { FileGoneError, readChosen } from '@/lib/chosenFile';
 import { SIGNATURE_WARNING } from '@/lib/digitalSignature';
 import { openPages } from '@/lib/pageCopies';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
@@ -43,13 +44,14 @@ export const mergePdfFiles = async ({
     const mergedPdf = await PDFDocument.create();
     const total = files.length;
     let completed = 0;
+    let gone: FileGoneError | null = null;
 
     for (const fileMeta of files) {
         throwIfAborted(signal);
         const pagesBefore = mergedPdf.getPageCount();
 
         try {
-            const pdfBytes = await fileMeta.file.arrayBuffer();
+            const pdfBytes = await readChosen(fileMeta.file);
             throwIfAborted(signal);
 
             const doc = await loadUnprotectedPdf(pdfBytes);
@@ -75,6 +77,8 @@ export const mergePdfFiles = async ({
         } catch (error) {
             if (isAbortError(error))
                 throw error;
+            if (error instanceof FileGoneError)
+                gone ??= error;
 
             warnings.push({
                 fileName: fileMeta.name,
@@ -96,7 +100,7 @@ export const mergePdfFiles = async ({
 
     throwIfAborted(signal);
     if (mergedPdf.getPageCount() === 0)
-        throw new Error('No pages could be added to the merged document. Check input files.');
+        throw gone ?? new Error('No pages could be added to the merged document. Check input files.');
 
     const bytes = await savePdf(mergedPdf);
     throwIfAborted(signal);

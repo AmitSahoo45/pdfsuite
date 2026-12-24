@@ -11,6 +11,7 @@ import {
     type PDFOperator,
 } from 'pdf-lib';
 
+import { FileGoneError } from '@/lib/chosenFile';
 import { prepareImageFileForPdf, type PreparedImageFile } from '@/lib/imagePrepare';
 import {
     buildImagePdfFilename,
@@ -181,6 +182,7 @@ export const convertImageSourcesToPdf = async ({
 
     const warnings: ImageConvertWarning[] = [];
     const total = sources.length;
+    let gone: FileGoneError | null = null;
     const reportStart = (index: number) => onProgress?.({
         completed: index,
         total,
@@ -203,6 +205,8 @@ export const convertImageSourcesToPdf = async ({
             } catch (error) {
                 if (isAbortError(error))
                     throw error;
+                if (error instanceof FileGoneError)
+                    gone ??= error;
                 warnings.push({
                     fileName: source.name,
                     message: describeFailure(error, addedPages, 'Unable to add image to PDF.'),
@@ -214,7 +218,7 @@ export const convertImageSourcesToPdf = async ({
 
         throwIfAborted(signal);
         if (doc.getPageCount() === 0)
-            throw new Error('No images could be converted to PDF. Check the input files.');
+            throw gone ?? new Error('No images could be converted to PDF. Check the input files.');
 
         onProgress?.({ completed: total, total, stage: 'save' });
         const bytes = await savePdf(doc);
@@ -246,6 +250,8 @@ export const convertImageSourcesToPdf = async ({
         } catch (error) {
             if (isAbortError(error))
                 throw error;
+            if (error instanceof FileGoneError)
+                gone ??= error;
             warnings.push({
                 fileName: source.name,
                 message: describeFailure(error, addedPages, 'Unable to convert image to PDF.'),
@@ -264,7 +270,7 @@ export const convertImageSourcesToPdf = async ({
 
     throwIfAborted(signal);
     if (successfulOutputs.length === 0)
-        throw new Error('No images could be converted to PDF. Check the input files.');
+        throw gone ?? new Error('No images could be converted to PDF. Check the input files.');
 
     onProgress?.({ completed: total, total, stage: 'save' });
     const dedupedNames = dedupeFilenames(successfulOutputs.map((item) => item.rawFilename));

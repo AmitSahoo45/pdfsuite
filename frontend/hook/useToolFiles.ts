@@ -7,6 +7,7 @@ import { useDropzone, type DropzoneState, type FileRejection } from 'react-dropz
 import { isAccepted, isPdf } from '@/lib/accepts';
 import { announce } from '@/lib/announce';
 import { revokeBlobUrl } from '@/lib/blobUrls';
+import { FileGoneError } from '@/lib/chosenFile';
 import { isConnectionProblem } from '@/lib/connection';
 import { createLimit } from '@/lib/createLimit';
 import { count } from '@/lib/format';
@@ -46,7 +47,7 @@ const inspect = async (file: File, repairing: boolean): Promise<Partial<ToolFile
     } catch (error) {
         if (error instanceof Error && error.name === 'PasswordException') return { status: 'locked' };
         if (isConnectionProblem(error)) return OFFLINE;
-        if (error instanceof RangeError || (error instanceof DOMException && error.name === 'NotReadableError')) return { status: 'broken', problem: 'This device could not read the file. Close other tabs, then add it again.' };
+        if (error instanceof RangeError || error instanceof FileGoneError) return { status: 'broken', problem: 'This device could not read the file. Close other tabs, then add it again.' };
         if (!(await looksLikePdf(file).catch(() => true))) return { status: 'broken', problem: 'This does not look like a PDF. Save it as a PDF in the program that made it.' };
         return repairing ? { status: 'broken', problem: 'This PDF does not open. Repair it to see what can be saved.' } : { status: 'broken', problem: 'This PDF is damaged.', mayRepair: true };
     }

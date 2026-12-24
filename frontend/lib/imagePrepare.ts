@@ -1,3 +1,4 @@
+import { readChosen } from '@/lib/chosenFile';
 import {
     downscaleRgba,
     fitToPixelBudget,
@@ -269,7 +270,7 @@ async function* singlePage(page: PreparedPdfPage | (() => Promise<PreparedPdfPag
  * applied by the PDF matrix). TIFF pages and formats pdf-lib cannot embed are rasterized.
  */
 export const prepareImageFileForPdf = async (file: File): Promise<PreparedImageFile> => {
-    const buffer = await file.arrayBuffer();
+    const buffer = await readChosen(file);
     const bytes = new Uint8Array(buffer);
     const format = detectImageFormat(bytes);
 

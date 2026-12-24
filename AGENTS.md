@@ -10,6 +10,7 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 - `/vendor/` and `/fonts/` are cached for a year. A changed file in `public/fonts` needs a new name.
 - LibreOffice needs `SharedArrayBuffer`, so the COOP and COEP headers must stay.
 - Load user PDFs with `loadUnprotectedPdf` (`lib/pdfEncryption.ts`), never with `ignoreEncryption: true`.
+- Read a file that somebody chose with `readBytes` in an operation, elsewhere with `readChosen` (`lib/chosenFile.ts`). It says in plain words that the file was changed or deleted since.
 - Save PDFs with `savePdf` (`lib/savePdf.ts`): pdf-lib's own `save()` rests so often that long files take ten times as long.
 - Copy some pages of a PDF with `openPages` (`lib/pageCopies.ts`). `copyPages` follows every link and brings along pages that were left out.
 - Import fontkit only from `lib/fontkit.ts`; it loads a polyfill first that Hindi text needs.

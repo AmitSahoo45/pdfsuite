@@ -1,5 +1,6 @@
 import { PDFDocument, type PDFPage } from 'pdf-lib';
 
+import { readChosen } from '@/lib/chosenFile';
 import { getPdfBaseName, expandRangesToPageIndices, parsePageRanges } from '@/lib/splitUtils';
 import { uniqueNames } from '@/lib/uniqueNames';
 import { isAbortError, throwIfAborted } from '@/service/processing';
@@ -8,7 +9,7 @@ import type { OperationContext, OperationFile, OperationOutput, OperationResult 
 
 export const PDF_MIME = 'application/pdf';
 
-export const readBytes = async (file: OperationFile): Promise<Uint8Array> => new Uint8Array(await file.blob.arrayBuffer());
+export const readBytes = async (file: OperationFile): Promise<Uint8Array> => new Uint8Array(await readChosen(file.blob));
 
 export const baseNameOf = (filename: string): string =>
     getPdfBaseName(filename).replace(/\.[a-z0-9]{1,5}$/i, '') || 'document';

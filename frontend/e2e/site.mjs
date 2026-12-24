@@ -1,4 +1,6 @@
 // Checks the pages around the tools: node e2e/site.mjs [name]... (the app must be running at BASE_URL)
+import { copyFileSync, unlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { BASE, addFiles, button, launch, open, press, result } from './browser.mjs';
 import { makeFixtures } from './fixtures.mjs';
@@ -74,6 +76,18 @@ const CASES = {
         await search.type('Permits');
         await addFiles(page, [f.report2]);
         await page.waitForFunction(() => document.querySelector('#main textarea')?.value === '', { timeout: 20_000 });
+        return page;
+    },
+    'a file that was deleted after it was added is explained': async (browser) => {
+        const page = await open(browser, 'compress-pdf');
+        const path = join(dirname(f.report), 'soon-gone.pdf');
+        copyFileSync(f.report, path);
+        await addFiles(page, [path]);
+        await page.waitForSelector('#main img');
+        unlinkSync(path);
+        await press(page, 'Compress PDF');
+        const { ok, title } = await result(page);
+        expect(!ok && title.includes('add it again'), `the message should say what to do, not: ${title}`);
         return page;
     },
     'scans are decoded by the browser and drawn without the graphics card': async (browser) => {
