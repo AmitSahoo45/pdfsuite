@@ -1,5 +1,5 @@
 // Summarize and Translate in the cloud, with a stand-in for the Claude API. Build with a key first, any text will do:
-// ANTHROPIC_API_KEY=test npm run build && node e2e/cloud.mjs
+// ANTHROPIC_API_KEY=test npm run build && node e2e/cloud.mjs [part of a name]
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 
@@ -60,6 +60,8 @@ const run = async (page) => {
     return outcome.files[0];
 };
 
+/** Newer versions of Chrome bring models of their own. */
+const plainBrowser = () => { delete globalThis.Summarizer; delete globalThis.Translator; };
 const slowBrowser = () => { globalThis.Summarizer = { availability: () => new Promise(() => { }) }; };
 const ableBrowser = () => { globalThis.Summarizer = { availability: async () => 'available', create: async () => { throw new Error('this should run in the cloud'); } }; };
 
@@ -67,7 +69,7 @@ const spanishBrowser = () => { globalThis.Translator = { availability: async ({ 
 
 const CASES = {
     'summarizes in the cloud when the browser has no AI': async () => {
-        const page = await start('summarize-pdf');
+        const page = await start('summarize-pdf', { start: plainBrowser });
         await canRun(page);
         expect(await isChosen(page, CLOUD), 'the cloud is not chosen');
         expect(await page.$eval(DEVICE, (radio) => radio.disabled), 'the device can be chosen');
@@ -80,7 +82,7 @@ const CASES = {
         return page;
     },
     'translates in the cloud when the browser has no AI': async () => {
-        const page = await start('translate-pdf');
+        const page = await start('translate-pdf', { start: plainBrowser });
         await page.waitForFunction(() => document.querySelector('#main select').value === 'en');
         await page.select('#main div:nth-child(2) > select', 'de');
         await run(page);
@@ -122,7 +124,7 @@ const CASES = {
     },
     'stops the paid request when the visitor cancels': async () => {
         silent = true;
-        const page = await start('summarize-pdf');
+        const page = await start('summarize-pdf', { start: plainBrowser });
         await canRun(page);
         const before = asked.length;
         await page.$eval('[aria-describedby=run-hint]', (go) => go.click());
@@ -136,7 +138,7 @@ const CASES = {
 
 try {
     await until(() => fetch(BASE).then(({ ok }) => ok, () => false), 'the server did not start');
-    for (const [name, test] of Object.entries(CASES)) {
+    for (const [name, test] of Object.entries(CASES).filter(([title]) => title.includes(process.argv[2] ?? ''))) {
         asked.length = 0;
         try {
             const page = await test();
