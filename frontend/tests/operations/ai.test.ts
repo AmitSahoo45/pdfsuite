@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as summarize } from '@/app/api/ai/summarize/route';
 import { POST as translate } from '@/app/api/ai/translate/route';
 import { guessLanguage } from '@/lib/guessLanguage';
-import { batchesOf, summarizeOnDevice, translateOnDevice } from '@/service/aiService';
+import { batchesOf, summarizeOnDevice, translateInCloud, translateOnDevice } from '@/service/aiService';
 import * as documentText from '@/service/operations/document-text';
 import * as writeTranslation from '@/service/operations/write-translation';
-import type { DocumentText } from '@/types/ai';
+import { TRANSLATE_BATCH, type DocumentText } from '@/types/ai';
 
 import { asFile, only, quiet, textOf } from './helpers';
 
@@ -101,6 +101,29 @@ describe('AI on the device', () => {
         expect(points.summarize).toHaveBeenCalledTimes(3);
         expect(summary.overview).toBe('All of it.');
         expect(summary.points[2]).toEqual({ text: 'First point', pages: [2] });
+    });
+
+    it('stops paying after a part that fails, and keeps the finished ones', async () => {
+        const segments = Array.from({ length: 12 }, (_, id) => ({ id, page: 0, text: 'x'.repeat(TRANSLATE_BATCH) }));
+        const text = { segments, pageCount: 1, characters: 12 * TRANSLATE_BATCH };
+        let calls = 0;
+        vi.stubGlobal('fetch', async (_path: string, { body }: { body: string }) => {
+            calls += 1;
+            if (calls === 3) return Response.json({ error: 'At its limit.' }, { status: 503 });
+            return Response.json({ segments: (JSON.parse(body) as { segments: { id: number }[] }).segments.map(({ id }) => ({ id, text: 'fertig' })) });
+        });
+        try {
+            const done = await translateInCloud('de', text, quiet);
+            // Four run side by side, so a few were on their way already.
+            expect(calls).toBeLessThan(12);
+            expect(done.stopped).toBe('At its limit.');
+            expect(Object.keys(done.texts)).toHaveLength(calls - 1);
+            expect(done.missing).toBe(12 - (calls - 1));
+            vi.stubGlobal('fetch', async () => Response.json({ error: 'At its limit.' }, { status: 503 }));
+            await expect(translateInCloud('de', text, quiet)).rejects.toThrow('At its limit.');
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('fills batches up to the size', () => {
