@@ -82,6 +82,11 @@ const send = async (route: typeof translate, body: unknown, { headers = {}, sign
     return { status: response.status, body: await response.json() as { error: string } };
 };
 const from = (address: string) => ({ headers: { 'x-real-ip': address } });
+/** Asks until this visitor gets no more, and returns the refusal. */
+const useUp = async () => {
+    for (let times = 0; times < 50; times += 1) { const answer = await send(summarize, short); if (answer.status !== 200) return answer; }
+    throw new Error('Nothing ran out.');
+};
 
 let months = 0;
 beforeEach(() => {
@@ -113,7 +118,8 @@ describe('Claude in the cloud', () => {
         expect(await send(translate, german)).toEqual({ status: 200, body: { segments: [{ id: 3, text: 'Hafen' }] } });
         expect(asked).toHaveLength(1);
         expect(asked[0].key).toContain('console-key');
-        expect(asked[0].body).toMatchObject({ output_config: { effort: 'low', format: { type: 'json_schema' } } });
+        // The prices in lib/server/ai.ts are those of this model.
+        expect(asked[0].body).toMatchObject({ model: 'claude-haiku-5-5', output_config: { effort: 'low', format: { type: 'json_schema' } } });
         expect(asked[0].body.system).toContain('German');
     });
 
@@ -176,7 +182,7 @@ describe('who may ask', () => {
     const nothingHappened = () => { expect(asked).toHaveLength(0); expect(commands).toHaveLength(0); };
 
     it('refuses other sites', async () => {
-        expect((await send(translate, german, { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
+        for (const [route, body] of [[translate, german], [summarize, short]] as const) expect((await send(route, body, { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
         nothingHappened();
     });
 
@@ -254,9 +260,7 @@ describe('what the cloud may cost', () => {
     it('gives one visitor only a part of the day', async () => {
         counted = 90_000;
         used = 'all of it';
-        let last = await send(summarize, short);
-        while (last.status === 200) last = await send(summarize, short);
-        expect(last).toEqual({ status: 429, body: { error: expect.stringContaining('your internet connection') } });
+        expect(await useUp()).toEqual({ status: 429, body: { error: expect.stringContaining('your internet connection') } });
         expect(amounts().visitor).toBeLessThanOrEqual(0.2 * DOLLAR);
         expect((await send(summarize, short, from('198.51.100.9'))).status).toBe(200);
     });
@@ -278,7 +282,7 @@ describe('what the cloud may cost', () => {
     it('starts again with a new day', async () => {
         counted = 90_000;
         used = 'all of it';
-        while ((await send(summarize, short)).status === 200);
+        await useUp();
         vi.setSystemTime(Date.now() + DAY * 1000);
         expect((await send(summarize, short)).status).toBe(200);
     });
@@ -305,7 +309,8 @@ describe('what the cloud may cost', () => {
         vi.spyOn(console, 'error').mockImplementation(() => { });
         answers = [529];
         expect((await send(translate, german)).status).toBe(503);
-        expect(asked.length).toBeGreaterThan(1);
+        // Once more, and not a third time.
+        expect(asked).toHaveLength(2);
         expect(amounts()).toEqual({ month: 0, day: 0, visitor: 0 });
     });
 
@@ -397,7 +402,7 @@ describe('what the cloud may cost', () => {
     it('remembers for a minute that a share is used up, because every question to the store counts too', async () => {
         counted = 90_000;
         used = 'all of it';
-        while ((await send(summarize, short)).status === 200);
+        await useUp();
         const before = commands.length;
         for (let tries = 0; tries < 20; tries += 1) expect((await send(summarize, short)).status).toBe(429);
         expect(commands).toHaveLength(before);

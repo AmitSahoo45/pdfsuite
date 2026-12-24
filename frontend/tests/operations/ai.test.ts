@@ -9,7 +9,7 @@ import { CLOUD_LIMIT, TRANSLATE_BATCH, type DocumentText } from '@/types/ai';
 
 import { asFile, only, quiet, textOf } from './helpers';
 
-vi.mock('@/lib/realBrowser', () => ({ fetchAsPerson: (path: string, settings: RequestInit) => fetch(path, settings) }));
+vi.mock('@/lib/realBrowser', () => ({ fetchAsPerson: (path: string, settings: RequestInit) => fetch(path, { ...settings, headers: { ...settings.headers, 'x-is-human': 'proof' } }) }));
 
 const letter = async (): Promise<Uint8Array> => {
     const doc = await PDFDocument.create();
@@ -135,7 +135,9 @@ describe('AI on the device', () => {
 
     it('sends no more bytes than the server takes, and says where it stopped', async () => {
         const sent: string[] = [];
-        vi.stubGlobal('fetch', async (path: string, { body }: { body: string }) => {
+        vi.stubGlobal('fetch', async (path: string, { body, headers }: { body: string; headers: Record<string, string> }) => {
+            // The server answers nobody else.
+            expect(headers['x-is-human']).toBe('proof');
             sent.push(body);
             return Response.json(path.endsWith('summarize') ? { overview: '', points: [] } : { segments: (JSON.parse(body) as { segments: { id: number }[] }).segments.map(({ id }) => ({ id, text: 'fertig' })) });
         });
