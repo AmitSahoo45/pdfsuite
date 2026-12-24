@@ -31,6 +31,10 @@ export const pdfToPdfaTool: ToolDefinition = {
             answer: 'The converter fixes what the standard does not allow, but it does not certify the file. If an office requires proof, test it with a validator such as veraPDF.',
         },
         {
+            question: 'What happens to attached files?',
+            answer: 'They are left out, and so is the XML data inside an e-invoice. The result tells you how many there were. Keep the original PDF as well.',
+        },
+        {
             question: 'Why did some pages turn into pictures?',
             answer: 'They use fonts that are missing from the file, or colours made for printing presses. Their text stays searchable.',
         },

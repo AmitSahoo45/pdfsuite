@@ -1,11 +1,13 @@
-import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, decodePDFRawStream, type PDFObject, type PDFPage } from 'pdf-lib';
+import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFInvalidObject, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString, decodePDFRawStream, type PDFObject, type PDFPage } from 'pdf-lib';
 
 import { contentOf, pageContent, tokens } from '@/lib/contentStream';
 import { ENGINES, loadAsset } from '@/lib/engineAssets';
 import { fontkit } from '@/lib/fontkit';
+import { count } from '@/lib/format';
 import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { openPdfjs } from '@/lib/pdfjs';
 import { replaceByPicture, wordsOnPage } from '@/lib/pictureText';
+import { savePdf } from '@/lib/savePdf';
 import { srgbProfile } from '@/lib/srgbProfile';
 import { throwIfAborted } from '@/service/processing';
 import type { Operation } from '@/types/operation';
@@ -184,6 +186,52 @@ const problemOf = async (doc: PDFDocument, page: PDFPage, cache: Parameters<type
     return null;
 };
 
+/** What an object refers to that pdf-lib could not read and keeps as plain bytes. */
+const refsInside = (object: PDFInvalidObject): PDFRef[] => {
+    const bytes = new Uint8Array(object.sizeInBytes());
+    object.copyBytesInto(bytes, 0);
+    return [...new TextDecoder('latin1').decode(bytes).matchAll(/(\d{1,10})[\s\0]+(\d{1,5})[\s\0]+R(?![A-Za-z])/g)].map(([, number, generation]) => PDFRef.of(Number(number), Number(generation)));
+};
+
+/** Every object that something in the file still refers to, each one once. */
+const objectsInUse = ({ context }: PDFDocument): Set<PDFObject> => {
+    const used = new Set<PDFObject>();
+    const open: (PDFObject | undefined)[] = Object.values(context.trailerInfo);
+    while (open.length > 0) {
+        const object = open.pop();
+        if (!object || used.has(object)) continue;
+        used.add(object);
+        if (object instanceof PDFRef) open.push(context.lookup(object));
+        else if (object instanceof PDFStream) open.push(object.dict);
+        else if (object instanceof PDFDict) object.values().forEach((value) => open.push(value));
+        else if (object instanceof PDFArray) object.asArray().forEach((value) => open.push(value));
+        else if (object instanceof PDFInvalidObject) refsInside(object).forEach((ref) => open.push(ref));
+    }
+    return used;
+};
+
+/** The data of a file specification, when the file is attached and not only named. */
+const dataOf = (file: PDFDict): PDFStream | undefined => {
+    const data = file.lookup(N('EF'));
+    // A font or a picture on a page can have the name EF too.
+    return data instanceof PDFDict ? ['F', 'UF', 'DOS', 'Mac', 'Unix'].map((key) => data.lookup(N(key))).find((stream) => stream instanceof PDFStream) as PDFStream | undefined : undefined;
+};
+
+/**
+ * Files attached to the document, to a page or to a note. Found by their data and not by the lists that name them,
+ * because those can be broken.
+ */
+const attachedFiles = (doc: PDFDocument): PDFDict[] => [...objectsInUse(doc)].filter((object): object is PDFDict => object instanceof PDFDict && Boolean(dataOf(object)));
+
+/** pdf-lib saves every object it has read, so what was taken out would still be in the file for anyone who looks. */
+const dropUnused = async (doc: PDFDocument) => {
+    // Pages, pictures, notes and parts of the structure can still refer to an attached file. So its data, its names and its description go.
+    for (const file of attachedFiles(doc)) for (const key of ['EF', 'RF', 'F', 'UF', 'DOS', 'Mac', 'Unix', 'Desc', 'CI', 'Thumb']) file.delete(N(key));
+    await doc.flush();
+    const used = objectsInUse(doc);
+    for (const [ref] of doc.context.enumerateIndirectObjects()) if (!used.has(ref)) doc.context.delete(ref);
+};
+
 const ALLOWED_ACTIONS = new Set(['GoTo', 'GoToR', 'GoToE', 'Thread', 'URI', 'Named', 'SubmitForm']);
 const ALLOWED_NAMED = new Set(['NextPage', 'PrevPage', 'FirstPage', 'LastPage']);
 const ALLOWED_ANNOTATIONS = new Set(['Text', 'Link', 'FreeText', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Highlight', 'Underline', 'Squiggly', 'StrikeOut', 'Stamp', 'Caret', 'Ink', 'Popup', 'Widget', 'PrinterMark', 'TrapNet', 'Watermark', 'Redact']);
@@ -284,6 +332,8 @@ export const convertToPdfa = async (bytes: Uint8Array, options: PdfToPdfaOptions
     const pages = doc.getPages();
     const view = await openPdfjs(bytes);
     const pictured: Record<string, number> = {};
+    // An invoice names its data in two places.
+    const filesRemoved = new Set(attachedFiles(doc).map(dataOf)).size;
     let annotationsRemoved = 0;
     try {
         replaceLzw(doc);
@@ -305,9 +355,10 @@ export const convertToPdfa = async (bytes: Uint8Array, options: PdfToPdfaOptions
     }
 
     cleanActions(doc);
-    for (const key of ['AA', 'OpenAction', 'Requirements', 'NeedsRendering', 'Perms', 'Legal', 'PieceInfo', 'Collection', 'AF', 'Metadata', 'OutputIntents']) catalog.delete(N(key));
-    const names = catalog.lookupMaybe(N('Names'), PDFDict);
-    for (const key of ['JavaScript', 'EmbeddedFiles', 'AlternatePresentations', 'Renditions']) names?.delete(N(key));
+    for (const key of ['AA', 'OpenAction', 'Requirements', 'NeedsRendering', 'Perms', 'Legal', 'PieceInfo', 'Collection', 'Metadata', 'OutputIntents']) catalog.delete(N(key));
+    const names = catalog.lookup(N('Names'));
+    if (names instanceof PDFDict) for (const key of ['JavaScript', 'EmbeddedFiles', 'AlternatePresentations', 'Renditions']) names.delete(N(key));
+    else catalog.delete(N('Names'));
     const form = catalog.lookupMaybe(N('AcroForm'), PDFDict);
     for (const key of ['XFA', 'NeedAppearances']) form?.delete(N(key));
     const layers = catalog.lookupMaybe(N('OCProperties'), PDFDict);
@@ -333,17 +384,19 @@ export const convertToPdfa = async (bytes: Uint8Array, options: PdfToPdfaOptions
     catalog.delete(N('Version'));
     const id = PDFHexString.of(Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase());
     context.trailerInfo.ID = context.obj([id, id]);
+    await dropUnused(doc);
 
-    return { bytes: await doc.save({ updateFieldAppearances: false }), pictured, annotationsRemoved };
+    return { bytes: await savePdf(doc, { updateFieldAppearances: false }), pictured, annotationsRemoved, filesRemoved };
 };
 
 export const run: Operation<PdfToPdfaOptions> = async (files, options, context) => {
     const notes: string[] = [];
     const result = await eachFile(files, context, 'Converting', async (file, _index, report) => {
-        const { bytes, pictured, annotationsRemoved } = await convertToPdfa(await readBytes(file), options, (done, total) => report(done / total, `Checking page ${done + 1} of ${total}`), context.signal);
-        const count = Object.values(pictured).reduce((sum, value) => sum + value, 0);
+        const { bytes, pictured, annotationsRemoved, filesRemoved } = await convertToPdfa(await readBytes(file), options, (done, total) => report(done / total, `Checking page ${done + 1} of ${total}`), context.signal);
+        const pages = Object.values(pictured).reduce((sum, value) => sum + value, 0);
         const reasons = [pictured.font && 'fonts that are missing from the file', pictured.ink && 'printing inks', (pictured.image || pictured.script) && 'content the standard does not allow'].filter(Boolean).join(' and ');
-        if (count > 0) notes.push(`${file.name}: ${count === 1 ? '1 page uses' : `${count} pages use`} ${reasons}, so ${count === 1 ? 'it was' : 'they were'} stored as a picture with searchable text.`);
+        if (filesRemoved > 0) notes.push(`${file.name}: ${count(filesRemoved, 'attached file was', 'attached files were')} left out. PDF/A-2b allows almost no attachments, so keep the original PDF as well.`);
+        if (pages > 0) notes.push(`${file.name}: ${pages === 1 ? '1 page uses' : `${pages} pages use`} ${reasons}, so ${pages === 1 ? 'it was' : 'they were'} stored as a picture with searchable text.`);
         if (annotationsRemoved > 0) notes.push(`${file.name}: ${annotationsRemoved === 1 ? '1 hidden or unsupported note was' : `${annotationsRemoved} hidden or unsupported notes were`} removed.`);
         return pdfOutput(file.name, 'pdfa', bytes);
     });

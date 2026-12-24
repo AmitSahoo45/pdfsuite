@@ -28,7 +28,7 @@ export const pdfToJpgTool: ToolDefinition = {
         },
         {
             question: 'What is the difference between pages and photos?',
-            answer: '“Pages as images” makes one picture of each page. “Photos in the PDF” takes out the pictures that were put into the file.',
+            answer: '“Pages as images” makes one picture of each page. “Photos in the PDF” takes out the pictures that were put into the file. Photos keep the format they have, usually JPG. All other pictures, such as screenshots, are saved as PNG.',
         },
     ],
     next: ['jpg-to-pdf', 'compress'],

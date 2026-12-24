@@ -1,9 +1,9 @@
-import { PDFDocument } from 'pdf-lib';
-
 import { encodeCanvas, get2d, releaseCanvas, type AnyCanvas } from '@/lib/canvas';
 import { officeFont } from '@/lib/fontNames';
+import { loadUnprotectedPdf } from '@/lib/pdfEncryption';
 import { openPdfjs, renderPdfjsPage } from '@/lib/pdfjs';
 import { blocksOf, joinRuns, readLayout, textOfRuns } from '@/lib/pdfLayout';
+import { savePdf } from '@/lib/savePdf';
 import { stripText } from '@/lib/stripText';
 import { throwIfAborted } from '@/service/processing';
 import type { TextRun } from '@/types/pdfLayout';
@@ -48,9 +48,9 @@ export const run: Operation<PdfToPowerPointOptions> = (files, options, context) 
             }) : [];
 
             if (options.mode === 'editable') {
-                const bare = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+                const bare = await loadUnprotectedPdf(bytes);
                 for (const index of chosen) stripText(bare, bare.getPage(index));
-                artwork = await openPdfjs(await bare.save({ updateFieldAppearances: false }));
+                artwork = await openPdfjs(await savePdf(bare, { updateFieldAppearances: false }));
             }
 
             const first = (await doc.getPage(chosen[0] + 1)).getViewport({ scale: 1 });
