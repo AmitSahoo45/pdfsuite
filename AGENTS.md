@@ -31,7 +31,7 @@ One Next.js 15 app (App Router, React 19, Tailwind 4, TypeScript) in `frontend/`
 | `components/tool/ToolWorkspace.tsx` | Shared screen: add files, options, run, result |
 | `components/tool/tools/*` | What differs per tool. Simple ones are all in `simple.tsx`. |
 | `lib/workflow.ts`, `components/workflow/*` | Chains of tools. Passwords and pictures are never saved. |
-| `app/api/html-to-pdf` | Headless Chrome behind `lib/server/guardedProxy.ts`, which blocks private addresses |
+| `app/api/html-to-pdf` | Headless Chrome behind `lib/server/guardedProxy.ts`, which blocks private addresses. The server has no fonts but those in `lib/server/fonts.ts`: letters that they lack are missing in the PDF. |
 | `app/api/ai/*` | Claude in the cloud, off without a key and a store. `lib/realBrowser.ts` sends the proof that a person asks, `requirePerson` checks it. |
 | `lib/warmUp.ts` | Loads what a tool needs while its page is idle, so the first file does not wait. Does nothing when the visitor saves data. |
 | `lib/reader.ts` | The `import()` of every part that a screen loads late. Add new ones here: a second `import()` of the same module gets another file name, and the warm-up would fetch the wrong one. |

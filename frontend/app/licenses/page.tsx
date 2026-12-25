@@ -42,7 +42,9 @@ const LIBRARIES: Part[] = [
 ];
 
 const FONTS: Part[] = [
-    { name: 'Noto Sans', license: 'SIL OFL 1.1', url: 'https://fonts.google.com/noto', use: 'Text that is added to PDFs, in many scripts' },
+    { name: 'Noto Sans', license: 'SIL OFL 1.1', url: 'https://fonts.google.com/noto', use: 'Text in PDFs, in many scripts' },
+    { name: 'Arimo, Tinos and Cousine', license: 'SIL OFL 1.1', url: 'https://fonts.google.com/specimen/Arimo', use: 'Take the place of Arial, Times New Roman and Courier New in saved web pages' },
+    { name: 'Noto Color Emoji', license: 'SIL OFL 1.1', url: 'https://fonts.google.com/noto/specimen/Noto+Color+Emoji', use: 'Emoji in saved web pages' },
     { name: 'Liberation Sans', license: 'SIL OFL 1.1', url: 'https://github.com/liberationfonts/liberation-fonts', use: 'Takes the place of Helvetica and Arial' },
     { name: 'Anek Latin', license: 'SIL OFL 1.1', url: 'https://github.com/EkType/Anek', use: 'Headings on this site' },
     { name: 'Atkinson Hyperlegible Next', license: 'SIL OFL 1.1', url: 'https://www.brailleinstitute.org/freefont/', use: 'Text on this site' },

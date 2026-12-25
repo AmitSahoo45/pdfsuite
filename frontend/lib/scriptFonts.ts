@@ -6,7 +6,8 @@ const SCRIPTS: [string, RegExp][] = [
     ['arabic', /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/], ['hebrew', /[\u0590-\u05ff\ufb1d-\ufb4f]/],
     ['bengali', /[\u0980-\u09ff]/], ['gurmukhi', /[\u0a00-\u0a7f]/], ['gujarati', /[\u0a80-\u0aff]/], ['tamil', /[\u0b80-\u0bff]/],
     ['telugu', /[\u0c00-\u0c7f]/], ['kannada', /[\u0c80-\u0cff]/], ['malayalam', /[\u0d00-\u0d7f]/], ['thai', /[\u0e00-\u0e7f]/],
-    ['devanagari', /[\u0900-\u097f]/],
+    ['oriya', /[\u0b00-\u0b7f]/], ['lao', /[\u0e80-\u0eff]/], ['khmer', /[\u1780-\u17ff]/], ['georgian', /[\u10a0-\u10ff]/], ['armenian', /[\u0530-\u058f]/],
+    ['ethiopic', /[\u1200-\u137f]/], ['devanagari', /[\u0900-\u097f]/],
 ];
 
 export const scriptsIn = (text: string): string[] => SCRIPTS.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);

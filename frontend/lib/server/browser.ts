@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 
 import puppeteer, { type Browser } from 'puppeteer-core';
 
+import { writeFontSettings } from './fonts';
+
 const LOCAL = [
     process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium',
@@ -31,7 +33,7 @@ export const launchBrowser = async (proxyPort: number): Promise<Browser> => {
         return puppeteer.launch({
             ...PATIENCE,
             args: [...await puppeteer.defaultArgs({ args: chromium.args, headless: 'shell' }), ...guard],
-            env: Object.fromEntries(FOR_CHROME.map((name) => [name, process.env[name]])),
+            env: { ...Object.fromEntries(FOR_CHROME.map((name) => [name, process.env[name]])), FONTCONFIG_FILE: writeFontSettings() },
             executablePath, headless: 'shell',
         });
     }

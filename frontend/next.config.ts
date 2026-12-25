@@ -74,7 +74,12 @@ const nextConfig: NextConfig = {
     poweredByHeader: false,
     serverExternalPackages: ['@sparticuz/chromium', 'puppeteer-core'],
     outputFileTracingIncludes: {
-        '/api/html-to-pdf': ['./node_modules/@sparticuz/chromium/bin/**'],
+        '/api/html-to-pdf': [
+            './node_modules/@sparticuz/chromium/bin/**',
+            // The fonts of the server, see lib/server/fonts.ts. Bold letters of other scripts are made from the regular ones.
+            './node_modules/@expo-google-fonts/*/400Regular/*.ttf',
+            './node_modules/@expo-google-fonts/{arimo,tinos,cousine}/{400Regular_Italic,700Bold,700Bold_Italic}/*.ttf',
+        ],
     },
     experimental: {
         // Pages only change with a new version, so a page that was fetched ahead stays good for as long as a tab is likely to be open.

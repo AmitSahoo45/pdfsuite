@@ -64,7 +64,8 @@ const isScreenRgb = (space) => {
 
 const languages = readdirSync(path.join(modules, '@tesseract.js-data'));
 
-const scripts = readdirSync(path.join(modules, '@expo-google-fonts')).filter((name) => name.startsWith('noto-sans-'));
+/** The writing systems of lib/scriptFonts.ts. The other fonts are only for the Chrome of the server: fontkit cannot write Sinhala and Burmese correctly. */
+const scripts = readdirSync(path.join(modules, '@expo-google-fonts')).filter((name) => /^noto-sans-(?!symbols|math|sinhala|myanmar)/.test(name));
 
 const bundles = [
     {
