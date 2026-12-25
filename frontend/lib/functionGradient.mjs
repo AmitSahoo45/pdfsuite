@@ -57,10 +57,10 @@ export const functionGradient = (colorAt, [left, right, top, bottom], simple) =>
 
     const colorOf = (value) => colorAt(...way.at(value, way.others[0]));
     const [start, end] = way.line;
-    // A power of two, so that whole numbers, where many gradients start again, are among the values.
+    // A power of two, so that whole numbers, where many gradients start again, are among the values. None is close to an end.
     const step = 2 ** Math.ceil(Math.log2((end - start) / 2048));
     const values = [start];
-    for (let value = (Math.floor(start / step) + 1) * step; value < end; value += step) values.push(value);
+    for (let value = Math.ceil(start / step + 0.5) * step; value < end - step / 2; value += step) values.push(value);
     // Not every canvas keeps two colours at the same place in their order, so those of a sharp edge are this far apart.
     const hair = (end - start) * 1e-6;
     const all = [];

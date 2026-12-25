@@ -62,6 +62,12 @@ const check = (type: Gradient['type'], colorAt: (x: number, y: number) => Color,
     // One question takes pdf.js about 20 microseconds.
     expect(asked).toBeLessThan(5000);
     if (gradient.type === 'mesh') expect(Math.min(...gradient.points)).toBeGreaterThanOrEqual(Math.min(left, top) - 1e-6);
+    else {
+        // Chrome refuses a gradient with a place outside of these.
+        const places = gradient.stops.map(([at]) => at);
+        expect([places[0], places.at(-1)]).toEqual([0, 1]);
+        places.forEach((at, index) => { if (index) expect(at).toBeGreaterThan(places[index - 1]); });
+    }
     return gradient;
 };
 
@@ -79,6 +85,10 @@ describe('gradients that a function describes', () => {
             const [before, after] = [drawn(gradient, at - 0.002, 3)!, drawn(gradient, at + 0.002, 3)!];
             expect(Math.abs(before[1] - after[1])).toBe(255);
         }
+    });
+
+    it('may start or end right beside a sharp edge', () => {
+        for (const [left, right] of [[0, 4], [0, 4.0000002], [-0.0000002, 4], [0.4999999, 3.5000001], [-0.001, 4.001]]) check('axial', (x) => (part(x) < 0.5 ? RED : YELLOW), [left, right, 0, 1]);
     });
 
     it('keep thin lines', () => {
