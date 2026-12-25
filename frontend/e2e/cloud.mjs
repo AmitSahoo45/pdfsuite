@@ -4,6 +4,8 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 
+import { runScript } from '../tests/redis.ts';
+
 process.env.BASE_URL = 'http://localhost:3113';
 const { BASE, addFiles, launch, open, press, result } = await import('./browser.mjs');
 const { makeFixtures } = await import('./fixtures.mjs');
@@ -20,28 +22,37 @@ const counters = new Map();
 const spent = () => [...counters.values()].join();
 /** Price of 3000 tokens in and 400 out. */
 const PRICE = 3000 * 100 + 400 * 500;
-let silent = false;
+/** Claude answers when this is over. */
+let writing = Promise.resolve();
 let robot = false;
 let broken = false;
 
+/** What the store does for one command. */
+const count = (command, ...values) => {
+    if (command === 'MGET') return values.map((name) => counters.has(name) && String(counters.get(name)));
+    const [name, amount] = values;
+    if (command === 'INCRBY') counters.set(name, (counters.get(name) ?? 0) + Number(amount));
+    return command === 'INCRBY' ? counters.get(name) : 1;
+};
 const ANSWERS = {
     '/v1/is-bot': ({ headers }) => ({ isBot: robot || new Headers(headers).get('x-is-human') !== '{"b":0,"v":"1","e":"proof","d":0}' }),
-    '/multi-exec': (commands) => (broken ? { error: 'ERR max requests limit exceeded' } : commands.map(([command, name, amount]) => {
-        if (command === 'INCRBY') counters.set(name, (counters.get(name) ?? 0) + amount);
-        return { result: command === 'INCRBY' ? counters.get(name) : 1 };
-    })),
+    '/pipeline': (commands) => (broken ? { error: 'ERR max requests limit exceeded' } : commands.map(([command, ...values]) => ({
+        result: command === 'EVAL' ? runScript(count, values) : count(command, ...values),
+    }))),
     '/v1/messages/count_tokens': () => ({ input_tokens: 3000 }),
 };
 const others = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
-    const answerTo = ANSWERS[new URL(request.url, 'http://localhost').pathname];
+    const { pathname } = new URL(request.url, 'http://localhost');
+    const answerTo = ANSWERS[pathname];
     if (answerTo) { response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answerTo(JSON.parse(body)))); return; }
+    if (pathname !== '/v1/messages') { response.writeHead(404).end(); console.log(`FAILED  nobody should ask for ${pathname}`); process.exitCode = 1; return; }
     const { system, messages: [{ content }] } = JSON.parse(body);
     const entry = { body, givenUp: false };
     asked.push(entry);
     response.on('close', () => { entry.givenUp = !response.writableFinished; });
-    if (silent) return;
+    await writing;
     const answer = system.startsWith('You translate')
         ? { segments: JSON.parse(content).map(({ id, text }) => ({ id, text: text.replace(/\p{L}+/gu, 'wort') })) }
         : { overview: 'Rules of the harbour.', points: [{ text: 'The office opens at eight.', pages: [1, 2] }] };
@@ -159,18 +170,21 @@ const CASES = {
         await run(page);
         return page;
     },
-    'stops the paid request when the visitor cancels': async () => {
-        silent = true;
+    // Claude bills the whole answer either way, and only a finished one says what it cost.
+    'counts what an answer really cost when the visitor cancels': async () => {
+        let finish;
+        writing = new Promise((done) => { finish = done; });
         const page = await start('summarize-pdf', { start: plainBrowser });
         await canRun(page);
-        const before = asked.length;
         await page.$eval('[aria-describedby=run-hint]', (go) => go.click());
-        await until(() => asked.length > before, 'nothing was asked');
+        await until(() => asked.length === 1, 'nothing was asked');
+        const highest = [...counters.values()];
+        expect(highest.length === 3 && highest.every((amount) => amount > PRICE), `held back ${highest}`);
         await press(page, 'Cancel');
-        await until(() => asked.at(-1).givenUp, 'the request went on');
-        silent = false;
-        // The highest price is $0.0054. Nobody wrote that much in this time.
-        await until(() => [...counters.values()].every((amount) => amount > 0 && amount < 5_000_000), `counted ${spent()}`);
+        await pause(2000);
+        expect(!asked[0].givenUp, 'the request was given up');
+        finish();
+        await until(() => spent() === [PRICE, PRICE, PRICE].join(), 'the real cost was not counted');
         return page;
     },
     'refuses robots': async () => {

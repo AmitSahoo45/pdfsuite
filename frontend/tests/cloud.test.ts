@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LuaFactory } from 'wasmoon';
 import { z } from 'zod';
 
 import { POST as summarize } from '@/app/api/ai/summarize/route';
 import { POST as translate } from '@/app/api/ai/translate/route';
 import { askClaude, explainCloud } from '@/lib/server/ai';
+
+import { runScript } from './redis';
 
 /** What Vercel says about the sender. An answer without `isBot` is an error of the check. */
 const person = vi.hoisted(() => ({ check: async (): Promise<{ isBot?: boolean }> => ({ isBot: false }) }));
@@ -20,29 +21,14 @@ const DAY = 86_400;
 const counters = new Map<string, { amount: number; seconds: number }>();
 /** What the store bills: every command, and every one that a script runs. */
 const commands: (string | number)[][] = [];
-const runCommand = (name: string, key: string, value: number): number => {
-    commands.push([name, key, value]);
+const runCommand = (name: string, ...values: string[]): number | (string | false)[] => {
+    commands.push([name, ...values]);
+    if (name === 'MGET') return values.map((key) => counters.has(key) && String(counters.get(key)!.amount));
+    const [key, value] = [values[0], Number(values[1])];
     const counter = counters.get(key) ?? { amount: 0, seconds: Infinity };
     if (name === 'INCRBY' && Number.isSafeInteger(value)) { counters.set(key, { ...counter, amount: counter.amount + value }); return counter.amount + value; }
     if (name === 'EXPIRE' && counters.has(key)) { counters.set(key, { ...counter, seconds: value }); return 1; }
     throw new Error(`ERR ${name}`);
-};
-/** Scripts run in a real interpreter, as they do in the store. */
-const lua = await new LuaFactory().createEngine();
-lua.global.set('read', (key: string) => counters.has(key) && String(counters.get(key)!.amount));
-lua.global.set('run', (name: string, key: string, value: string) => runCommand(name, key, Number(value)));
-lua.global.set('bill', (name: string) => { commands.push([name]); });
-lua.doStringSync(`redis = { call = function(name, ...)
-    if name ~= 'MGET' then return run(name, ...) end
-    bill(name)
-    local found = {}
-    for i, key in ipairs({...}) do found[i] = read(key) end
-    return found
-end }`);
-const runScript = ([script, count, ...values]: (string | number)[]): number => {
-    commands.push(['EVAL', script, count, ...values]);
-    const list = (items: (string | number)[]) => `{${items.map((item) => JSON.stringify(String(item))).join()}}`;
-    return lua.doStringSync(`KEYS = ${list(values.slice(0, Number(count)))} ARGV = ${list(values.slice(Number(count)))} ${script}`) as number;
 };
 let store: 'up' | 'refuses' | 'fails' | 'empty' | 'unreachable' | 'silent';
 const runStore = async ({ body, headers, signal }: RequestInit): Promise<Response> => {
@@ -54,7 +40,9 @@ const runStore = async ({ body, headers, signal }: RequestInit): Promise<Respons
     const list = JSON.parse(String(body)) as (string | number)[][];
     return Response.json(list.map(([name, ...values]) => {
         try {
-            return { result: name === 'EVAL' ? runScript(values) : runCommand(String(name), String(values[0]), Number(values[1])) };
+            if (name !== 'EVAL') return { result: runCommand(String(name), ...values.map(String)) };
+            commands.push([name, ...values]);
+            return { result: runScript(runCommand, values) };
         } catch (error) {
             return { error: (error as Error).message };
         }
