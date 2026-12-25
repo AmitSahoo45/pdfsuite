@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createGzip } from 'node:zlib';
 
 import { addMissing } from '../lib/addMissing.mjs';
+import { functionGradient } from '../lib/functionGradient.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const modules = path.join(root, 'node_modules');
@@ -62,6 +63,40 @@ const isScreenRgb = (space) => {
     return colors.every((value, at) => Math.abs(value - shown[at]) <= 1);
 };
 
+/** A gradient that a function describes, in one of the forms that pdf.js has for other gradients. */
+const functionShading = (dict, space, colorFunction, matrix, box) => {
+    const area = dict.getArray('Domain') ?? [0, 1, 0, 1];
+    const point = new Float32Array(2);
+    const parts = new Float32Array(space.numComps);
+    const { type, line, stops, points, colors } = functionGradient((x, y) => {
+        point.set([x, y]);
+        colorFunction(point, 0, parts, 0);
+        return [...space.getRgb(parts, 0)];
+    }, area, !matrix && !box);
+    const [left, right, top, bottom] = area;
+    if (type !== 'mesh') return {
+        getIR: () => {
+            const [start, end] = line;
+            const lines = type === 'axial' ? [[start, 0], [end, 0], null, null] : [[0, 0], [0, 0], start, end];
+            return ['RadialAxial', type, [left, top, right, bottom], stops.map(([at, color]) => [at, `rgb(${color})`]), ...lines];
+        },
+    };
+
+    const [a, b, c, d, e, f] = matrix ?? [1, 0, 0, 1, 0, 0];
+    const move = (places) => places.map((value, at) => (at % 2 ? b * places[at - 1] + d * value + f : a * value + c * places[at + 1] + e));
+    const corners = move([left, top, right, top, right, bottom, left, bottom]);
+    const [across, down] = [0, 1].map((axis) => corners.filter((_, at) => at % 2 === axis));
+    const numbers = Uint32Array.from({ length: points.length / 2 }, (_, at) => at);
+    const background = dict.has('Background') ? space.getRgb(dict.getArray('Background'), 0) : null;
+    return {
+        getIR: () => [
+            'Mesh', 1, new Float32Array(move(points)), new Uint8Array(colors),
+            [{ type: 'triangles', coords: numbers.map((at) => at * 2), colors: numbers.map((at) => at * 3) }],
+            [Math.min(...across), Math.min(...down), Math.max(...across), Math.max(...down)], box, background,
+        ],
+    };
+};
+
 const languages = readdirSync(path.join(modules, '@tesseract.js-data'));
 
 /** The writing systems of lib/scriptFonts.ts. The other fonts are only for the Chrome of the server: fontkit cannot write Sinhala and Burmese correctly. */
@@ -71,18 +106,26 @@ const bundles = [
     {
         name: 'pdfjs',
         packages: ['pdfjs-dist'],
-        extra: `${addMissing}${beforePdfWorker}${isScreenRgb}`,
+        extra: `${addMissing}${beforePdfWorker}${isScreenRgb}${functionGradient}${functionShading}`,
         copy: async (src, out) => {
             const worker = await readFile(path.join(src, 'build/pdf.worker.min.mjs'), 'utf8');
             const profile = 'const t=new IccColorSpace(g.getBytes(),"ICCBased",o);';
-            if (!worker.includes('new ImageDecoder(') || !worker.includes(profile))
-                throw new Error('vendor: pdf.worker.min.mjs changed, check how it reads JPEG and colour profiles.');
+            const [, dict, xref, resources, functions, spaces, ownSpaces] = /return new RadialAxialShading\((\w+),(\w+),(\w+),(\w+),(\w+),(\w+)\)/.exec(worker) ?? [];
+            const unknown = 'default:throw new FormatError("Unsupported ShadingType: "';
+            if (!worker.includes('new ImageDecoder(') || !worker.includes(profile) || !dict || !worker.includes(unknown))
+                throw new Error('vendor: pdf.worker.min.mjs changed, check how it reads JPEG, colour profiles and gradients.');
+            const space = `ColorSpaceUtils.parse({cs:${dict}.getRaw("CS")||${dict}.getRaw("ColorSpace"),xref:${xref},resources:${resources},pdfFunctionFactory:${functions},globalColorSpaceCache:${spaces},localColorSpaceCache:${ownSpaces}})`;
+            const shading = `functionShading(${dict},${space},${functions}.create(${dict}.getRaw("Function"),!0),lookupMatrix(${dict}.getArray("Matrix"),null),lookupNormalRect(${dict}.getArray("BBox"),null))`;
             await writeFile(path.join(out, 'pdf.worker.min.mjs'), [
-                '// Changed for PDFSuite: the first three functions were added, and isScreenRgb is used once.',
+                '// Changed for PDFSuite: the first five functions were added. isScreenRgb and functionShading are used once each.',
                 `(${addMissing})();`,
                 `(${beforePdfWorker})();`,
                 `const isScreenRgb = ${isScreenRgb};`,
-                worker.replace(profile, `${profile.replace('const', 'let')}if(3===o&&isScreenRgb(t))t=this.rgb;`),
+                `const functionGradient = ${functionGradient};`,
+                `const functionShading = ${functionShading};`,
+                worker
+                    .replace(profile, `${profile.replace('const', 'let')}if(3===o&&isScreenRgb(t))t=this.rgb;`)
+                    .replace(unknown, `case 1:return ${shading};${unknown}`),
             ].join('\n'));
             for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs'])
                 await cp(path.join(src, dir), path.join(out, dir), { recursive: true });
