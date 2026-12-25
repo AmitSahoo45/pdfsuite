@@ -65,11 +65,19 @@ const isScreenRgb = (space) => {
 
 /** A gradient that a function describes, in one of the forms that pdf.js has for other gradients. `known` keeps the colours of functions, because the cards of a page often have the same. */
 const functionShading = (dict, space, colorFunction, matrix, box, known) => {
-    const area = dict.getArray('Domain') ?? [0, 1, 0, 1];
+    // Functions and canvases count as exactly as this, so an area can be empty for them.
+    const area = [...new Float32Array(dict.getArray('Domain') ?? [0, 1, 0, 1])];
+    const [left, right, top, bottom] = area;
+    const isLength = (size) => size > 0 && size < Infinity;
+    // pdf.js leaves out a gradient when this fails. Chrome would refuse to draw it, and the page would seem damaged.
+    const nothing = { getIR: () => { throw new Error('This gradient has no area.'); } };
+    if (!isLength(right - left) || !isLength(bottom - top)) return nothing;
+
     const point = new Float32Array(2);
     const parts = new Float32Array(space.numComps);
     const source = dict.get('Function');
-    const code = source.getBytes && space.name.startsWith('Device') ? JSON.stringify([space.name, source.dict.getArray('Range'), String.fromCharCode(...source.getBytes())]) : '';
+    // Only for formulas: tables of colours are long, and quick to read.
+    const code = source.dict?.get('FunctionType') === 4 && space.name.startsWith('Device') ? JSON.stringify([space.name, source.dict.getArray('Range'), source.getString()]) : '';
     if (known.size > 50) known.clear();
     if (code && !known.has(code)) known.set(code, {});
     const { type, line, stops, points, colors } = functionGradient((x, y) => {
@@ -77,7 +85,6 @@ const functionShading = (dict, space, colorFunction, matrix, box, known) => {
         colorFunction(point, 0, parts, 0);
         return [...space.getRgb(parts, 0)];
     }, area, !matrix && !box, known.get(code));
-    const [left, right, top, bottom] = area;
     if (type !== 'mesh') return {
         getIR: () => {
             const [start, end] = line;
@@ -90,6 +97,7 @@ const functionShading = (dict, space, colorFunction, matrix, box, known) => {
     const move = (places) => places.map((value, at) => (at % 2 ? b * places[at - 1] + d * value + f : a * value + c * places[at + 1] + e));
     const corners = move([left, top, right, top, right, bottom, left, bottom]);
     const [across, down] = [0, 1].map((axis) => corners.filter((_, at) => at % 2 === axis));
+    if (![across, down].every((places) => isLength(Math.max(...places) - Math.min(...places)))) return nothing;
     const numbers = Uint32Array.from({ length: points.length / 2 }, (_, at) => at);
     const background = dict.has('Background') ? space.getRgb(dict.getArray('Background'), 0) : null;
     return {
