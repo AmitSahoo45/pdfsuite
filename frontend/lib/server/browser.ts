@@ -10,6 +10,9 @@ const LOCAL = [
 /** A page can keep Chrome so busy that it never answers. */
 const PATIENCE = { protocolTimeout: 60_000 };
 
+/** All that Chrome needs of the settings of the server. The others are keys, and the pages that it opens belong to strangers. */
+const FOR_CHROME = ['PATH', 'LD_LIBRARY_PATH', 'FONTCONFIG_PATH', 'HOME', 'TMPDIR', 'LANG', 'TZ'];
+
 /** Starts a browser that can reach the network only through the guarded proxy. */
 export const launchBrowser = async (proxyPort: number): Promise<Browser> => {
     const guard = [
@@ -24,10 +27,12 @@ export const launchBrowser = async (proxyPort: number): Promise<Browser> => {
     if (process.env.VERCEL) {
         const { default: chromium } = await import('@sparticuz/chromium');
         chromium.setGraphicsMode = false;
+        const executablePath = await chromium.executablePath();
         return puppeteer.launch({
             ...PATIENCE,
             args: [...await puppeteer.defaultArgs({ args: chromium.args, headless: 'shell' }), ...guard],
-            executablePath: await chromium.executablePath(), headless: 'shell',
+            env: Object.fromEntries(FOR_CHROME.map((name) => [name, process.env[name]])),
+            executablePath, headless: 'shell',
         });
     }
     const executablePath = LOCAL.find((path) => path && existsSync(path));
