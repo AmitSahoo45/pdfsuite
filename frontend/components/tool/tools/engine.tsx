@@ -73,7 +73,7 @@ export const EnginePicker = ({ options: { engine, picked }, onChange, device, do
             label="Where should the AI run?" value={engine ?? ''} onChange={(value) => onChange({ engine: value as Engine, picked: value as Engine })}
             options={[
                 { value: 'device', label: 'On this device', disabled: !device, hint: device ? `Nothing is sent. ${download}` : device === null ? 'Checking this browser. The first time that can take a minute.' : `This browser cannot do this. ${needs}` },
-                ...(CLOUD ? [{ value: 'cloud', label: 'In the cloud, with Claude', hint: `Better results, up to a daily limit. The text of up to ${Math.round(limit / 2500)} pages goes through our server to Anthropic, the maker of Claude. The file and its pictures stay here. We keep none of it. ${KEPT_BY_ANTHROPIC}` }] : []),
+                ...(CLOUD ? [{ value: 'cloud', label: 'In the cloud, with Claude', hint: `Better results, up to a daily limit. The text of up to ${Math.round(limit / 2500)} pages in English, or about ${Math.round(limit / 7500)} in Hindi, goes through our server to Anthropic, the maker of Claude. The file and its pictures stay here. We keep none of it. ${KEPT_BY_ANTHROPIC}` }] : []),
             ]}
         />
     );
