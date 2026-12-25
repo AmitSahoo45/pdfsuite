@@ -31,6 +31,12 @@ describe('the browser of the server', () => {
         expect(JSON.stringify(env)).not.toContain('secret');
     });
 
+    it('runs the scripts of strangers without the compiler for JavaScript', async () => {
+        vi.stubEnv('VERCEL', '1');
+        await launchBrowser(1234);
+        expect(started.at(-1)?.args.findLast((flag) => flag.startsWith('--js-flags='))).toBe('--js-flags=--jitless');
+    });
+
     it('has a font for all that pages are likely to show', async () => {
         const letters = 'Ελληνικά Русский Tiếng Việt हिन्दी বাংলা ਪੰਜਾਬੀ ગુજરાતી ଓଡ଼ିଆ தமிழ் తెలుగు ಕನ್ನಡ മലയാളം සිංහල العربية اردو עברית ไทย ລາວ ខ្មែរ မြန်မာ ქართული Հայերեն አማርኛ 简体 繁體 日本語 ひらがな 한국어'
             + '₹€£¥ ←↑→↓⇒➜ ✓✔✗✕☐☑ ★☆♥❤ ■□▲▼►●○◆ ⌘⌥⇧⏎☰⋮⋯ ∑∏√∞≈≠≤≥∫∂∈∉⊂∪∀∃ℝ𝑥 │├└─█░ ⚠ℹ☎✉☀ 😀🚀👍🎉🇮🇳';

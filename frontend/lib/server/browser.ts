@@ -25,6 +25,8 @@ export const launchBrowser = async (proxyPort: number): Promise<Browser> => {
         '--disable-quic',
         '--disable-background-networking',
         '--disable-extensions',
+        // Half of the known attacks on Chrome go through its compiler for JavaScript. Without it, pages are saved just as fast.
+        '--js-flags=--jitless',
     ];
     if (process.env.VERCEL) {
         const { default: chromium } = await import('@sparticuz/chromium');
