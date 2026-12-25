@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LuaFactory } from 'wasmoon';
 import { z } from 'zod';
 
 import { POST as summarize } from '@/app/api/ai/summarize/route';
 import { POST as translate } from '@/app/api/ai/translate/route';
-import { askClaude } from '@/lib/server/ai';
+import { askClaude, explainCloud } from '@/lib/server/ai';
 
 /** What Vercel says about the sender. An answer without `isBot` is an error of the check. */
 const person = vi.hoisted(() => ({ check: async (): Promise<{ isBot?: boolean }> => ({ isBot: false }) }));
@@ -17,20 +18,46 @@ const DAY = 86_400;
 
 /** The counters of the store, in billionths of a dollar. */
 const counters = new Map<string, { amount: number; seconds: number }>();
+/** What the store bills: every command, and every one that a script runs. */
 const commands: (string | number)[][] = [];
-let store: 'up' | 'refuses' | 'empty' | 'unreachable' | 'silent';
+const runCommand = (name: string, key: string, value: number): number => {
+    commands.push([name, key, value]);
+    const counter = counters.get(key) ?? { amount: 0, seconds: Infinity };
+    if (name === 'INCRBY' && Number.isSafeInteger(value)) { counters.set(key, { ...counter, amount: counter.amount + value }); return counter.amount + value; }
+    if (name === 'EXPIRE' && counters.has(key)) { counters.set(key, { ...counter, seconds: value }); return 1; }
+    throw new Error(`ERR ${name}`);
+};
+/** Scripts run in a real interpreter, as they do in the store. */
+const lua = await new LuaFactory().createEngine();
+lua.global.set('read', (key: string) => counters.has(key) && String(counters.get(key)!.amount));
+lua.global.set('run', (name: string, key: string, value: string) => runCommand(name, key, Number(value)));
+lua.global.set('bill', (name: string) => { commands.push([name]); });
+lua.doStringSync(`redis = { call = function(name, ...)
+    if name ~= 'MGET' then return run(name, ...) end
+    bill(name)
+    local found = {}
+    for i, key in ipairs({...}) do found[i] = read(key) end
+    return found
+end }`);
+const runScript = ([script, count, ...values]: (string | number)[]): number => {
+    commands.push(['EVAL', script, count, ...values]);
+    const list = (items: (string | number)[]) => `{${items.map((item) => JSON.stringify(String(item))).join()}}`;
+    return lua.doStringSync(`KEYS = ${list(values.slice(0, Number(count)))} ARGV = ${list(values.slice(Number(count)))} ${script}`) as number;
+};
+let store: 'up' | 'refuses' | 'fails' | 'empty' | 'unreachable' | 'silent';
 const runStore = async ({ body, headers, signal }: RequestInit): Promise<Response> => {
     if (store === 'unreachable') throw new TypeError('fetch failed');
     if (store === 'silent') return new Promise((_, stop) => signal?.addEventListener('abort', () => stop(signal.reason)));
     if (store === 'empty') return Response.json([]);
+    if (store === 'fails') return Response.json([{ error: 'ERR max requests limit exceeded' }]);
     if (store === 'refuses' || new Headers(headers).get('authorization') !== `Bearer ${process.env.KV_REST_API_TOKEN}`) return Response.json({ error: 'WRONGPASS invalid or missing auth token' }, { status: 401 });
     const list = JSON.parse(String(body)) as (string | number)[][];
-    commands.push(...list);
-    return Response.json(list.map(([name, key, value]) => {
-        const counter = counters.get(String(key)) ?? { amount: 0, seconds: Infinity };
-        if (name === 'INCRBY' && Number.isSafeInteger(value)) { counters.set(String(key), { ...counter, amount: counter.amount + Number(value) }); return { result: counter.amount + Number(value) }; }
-        if (name === 'EXPIRE' && counters.has(String(key))) { counters.set(String(key), { ...counter, seconds: Number(value) }); return { result: 1 }; }
-        return { error: `ERR ${name}` };
+    return Response.json(list.map(([name, ...values]) => {
+        try {
+            return { result: name === 'EVAL' ? runScript(values) : runCommand(String(name), String(values[0]), Number(values[1])) };
+        } catch (error) {
+            return { error: (error as Error).message };
+        }
     }));
 };
 const amounts = () => Object.fromEntries([...counters].map(([key, { amount }]) => [key.split(':').length === 3 ? 'visitor' : key.split('-').length === 3 ? 'day' : 'month', amount]));
@@ -42,6 +69,12 @@ type Answer = object | 'refusal' | 'max_tokens' | 'breaks' | 'silence' | number;
 let answers: Answer[];
 let counted: number;
 let used: { input_tokens: number; output_tokens: number } | 'all of it';
+/** Claude writes its answer when this is over. */
+let pause: Promise<void>;
+/** Lets Claude wait until the function that comes back is called. */
+const holdClaude = () => { const { promise, resolve } = Promise.withResolvers<void>(); pause = promise; return resolve; };
+/** The highest price of a request, as the site has to count it. */
+const highestOf = ({ max_tokens }: Asked['body']) => (Math.ceil(counted * 1.05) + 1000) * 100 + max_tokens * 500;
 const runClaude = async (url: string, init: RequestInit): Promise<Response> => {
     if (url.includes('/count_tokens')) return Response.json({ input_tokens: counted });
     const body = JSON.parse(String(init.body)) as Asked['body'];
@@ -67,8 +100,8 @@ const runClaude = async (url: string, init: RequestInit): Promise<Response> => {
             send(start);
             if (answer === 'breaks') { setTimeout(() => stream.error(new TypeError('terminated')), 5); return; }
             if (answer === 'silence') { init.signal?.addEventListener('abort', () => stream.error(init.signal?.reason)); return; }
-            send(rest);
-            stream.close();
+            init.signal?.addEventListener('abort', () => stream.error(init.signal?.reason));
+            void pause.then(() => { send(rest); stream.close(); });
         },
     }), { headers: { 'Content-Type': 'text/event-stream' } });
 };
@@ -97,6 +130,7 @@ beforeEach(() => {
     person.check = async () => ({ isBot: false });
     store = 'up';
     counted = 1000;
+    pause = Promise.resolve();
     used = { input_tokens: 1200, output_tokens: 300 };
     answers = [{ overview: '', points: [], segments: [{ id: 3, text: 'Hafen' }] }];
     for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']) vi.stubEnv(name, '');
@@ -105,7 +139,7 @@ beforeEach(() => {
     vi.stubEnv('KV_REST_API_TOKEN', 'store-key');
     vi.stubGlobal('fetch', async (address: string | URL, init: RequestInit) => {
         const url = String(address);
-        if (url === 'https://store.test/multi-exec') return runStore(init);
+        if (url === 'https://store.test/pipeline') return runStore(init);
         if (url.startsWith('https://api.anthropic.com/v1/messages')) return runClaude(url, init);
         throw new Error(`Nobody should call ${url}`);
     });
@@ -169,12 +203,13 @@ describe('how long it may take', () => {
         for (const { body } of asked) expect(body.max_tokens).toBeLessThanOrEqual(32_000);
     });
 
-    it('gives up in time, and counts what Claude did until then', async () => {
+    it('gives up in time, and counts the longest answer', async () => {
         answers = ['silence'];
         const request = new Request('https://pdfsuite.test/api', { headers: { 'x-real-ip': '203.0.113.7' } });
-        await expect(askClaude({ request, instructions: '', prompt: 'x', answer: z.object({}), maxTokens: 1000, seconds: 0.2 })).rejects.toMatchObject({ status: 504 });
+        const failure = await askClaude({ request, instructions: '', prompt: 'x', answer: z.object({}), maxTokens: 1000, seconds: 0.2 }).catch(explainCloud);
+        expect(failure).toMatchObject({ status: 504, message: expect.stringContaining('too long') });
         expect(asked[0].signal.aborted).toBe(true);
-        expect(amounts().day).toBeGreaterThanOrEqual(1000 * 100);
+        expect(amounts().day).toBe(highestOf(asked[0].body));
     });
 });
 
@@ -242,14 +277,15 @@ describe('what the cloud may cost', () => {
         expect(amounts().day).toBe(10_500_000 + 52_500_500);
     });
 
-    it('holds back the highest price before Claude starts', async () => {
-        answers = ['silence'];
-        const visitor = new AbortController();
-        const waiting = send(translate, german, { signal: visitor.signal });
+    it('holds back the highest price until Claude is done', async () => {
+        const goOn = holdClaude();
+        const waiting = send(translate, german);
         await vi.waitFor(() => expect(asked).toHaveLength(1));
-        expect(amounts().day).toBeGreaterThanOrEqual(1000 * 100 + asked[0].body.max_tokens * 500);
-        visitor.abort();
+        const highest = highestOf(asked[0].body);
+        expect(amounts()).toEqual({ month: highest, day: highest, visitor: highest });
+        goOn();
         await waiting;
+        expect(amounts().day).toBe(270_000);
     });
 
     it('never spends more than the share of a day, even with 50 visitors at once who use all they can', async () => {
@@ -273,6 +309,29 @@ describe('what the cloud may cost', () => {
         expect((await send(summarize, short, from('198.51.100.9'))).status).toBe(200);
     });
 
+    it('does not let one visitor close the cloud for the others', async () => {
+        counted = 90_000;
+        used = 'all of it';
+        // Together they would cost more than the whole day.
+        const greedy = (await Promise.all(Array.from({ length: 40 }, () => send(summarize, short)))).filter(({ status }) => status === 429);
+        expect(greedy.length).toBeGreaterThan(20);
+        for (const { body } of greedy) expect(body.error).toContain('Your internet connection');
+        expect((await send(summarize, short, from('198.51.100.9'))).status).toBe(200);
+    });
+
+    it('lets others in as soon as there is room again', async () => {
+        counted = 90_000;
+        const goOn = holdClaude();
+        let refused = 0;
+        const all = Array.from({ length: 40 }, async (_, index) => { if ((await send(summarize, short, from(`203.0.113.${index}`))).status === 429) refused += 1; });
+        // Only those that do not fit are refused.
+        await vi.waitFor(() => expect(asked.length + refused).toBe(40));
+        expect(asked).toHaveLength(34);
+        goOn();
+        await Promise.all(all);
+        expect((await send(summarize, short, from('198.51.100.9'))).status).toBe(200);
+    });
+
     it('stops when the share of the month is used up', async () => {
         const month = new Date().toISOString().slice(0, 7);
         await send(translate, german);
@@ -282,9 +341,7 @@ describe('what the cloud may cost', () => {
         const before = JSON.stringify(amounts());
         expect(await send(translate, german, from('198.51.100.9'))).toEqual({ status: 429, body: { error: expect.stringContaining('month') } });
         expect(asked).toHaveLength(0);
-        // The newcomer has a counter now, and nothing on it.
-        expect(JSON.stringify({ ...amounts(), visitor: 270_000 })).toBe(before);
-        expect(amounts().visitor).toBe(0);
+        expect(JSON.stringify(amounts())).toBe(before);
     });
 
     it('starts again with a new day', async () => {
@@ -304,12 +361,14 @@ describe('what the cloud may cost', () => {
 
     it('asks nothing while the store gives no answer', async () => {
         const log = vi.spyOn(console, 'error').mockImplementation(() => { });
-        for (const state of ['refuses', 'empty', 'unreachable', 'silent'] as const) {
+        const { timeout } = AbortSignal;
+        vi.spyOn(AbortSignal, 'timeout').mockImplementation((time) => timeout.call(AbortSignal, time / 100));
+        for (const state of ['refuses', 'fails', 'empty', 'unreachable', 'silent'] as const) {
             store = state;
             expect((await send(translate, german)).status, state).toBe(503);
         }
         expect(asked).toHaveLength(0);
-        expect(log).toHaveBeenCalledTimes(4);
+        expect(log).toHaveBeenCalledTimes(5);
         expect(log.mock.calls.join()).not.toContain('store-key');
     });
 
@@ -328,11 +387,11 @@ describe('what the cloud may cost', () => {
         expect(amounts().day).toBe(270_000);
     });
 
-    it('counts a request whose line broke, because Claude may have done the work', async () => {
+    it('counts the longest answer when the line broke, because nobody says what it cost', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => { });
         answers = ['breaks'];
         expect((await send(translate, german)).status).toBe(503);
-        expect(amounts().day).toBeGreaterThanOrEqual(1200 * 100);
+        expect(amounts().day).toBe(highestOf(asked[0].body));
     });
 
     it('counts both requests when the first one got lost on its way', async () => {
@@ -346,19 +405,17 @@ describe('what the cloud may cost', () => {
         expect(amounts().day).toBe(2 * 270_000);
     });
 
-    it('stops Claude when the visitor leaves, and counts its work until then', async () => {
-        answers = ['silence'];
+    it('lets Claude finish when the visitor leaves, because only then its cost is known', async () => {
+        const goOn = holdClaude();
         const visitor = new AbortController();
         const waiting = send(translate, german, { signal: visitor.signal });
         await vi.waitFor(() => expect(asked).toHaveLength(1));
-        const held = amounts().day;
-        vi.setSystemTime(Date.now() + 3000);
         visitor.abort();
-        expect((await waiting).status).toBe(499);
-        expect(asked[0].signal.aborted).toBe(true);
-        // Claude writes less than a thousand tokens in a second.
-        expect(amounts().day).toBeGreaterThanOrEqual(1000 * 100 + 3000 * 500);
-        expect(amounts().day).toBeLessThan(held);
+        await new Promise((done) => setTimeout(done, 20));
+        expect(asked[0].signal.aborted).toBe(false);
+        goOn();
+        await waiting;
+        expect(amounts()).toEqual({ month: 270_000, day: 270_000, visitor: 270_000 });
         // Vercel keeps the function alive until that is written down.
         expect(kept).toHaveLength(1);
         await kept[0];
@@ -424,7 +481,7 @@ describe('what the cloud may cost', () => {
         for (const [key, { seconds }] of counters) expect(seconds, key).toBeGreaterThanOrEqual(key.split('-').length === 3 ? DAY : 31 * DAY);
     });
 
-    it('remembers for a minute that a share is used up, because every question to the store counts too', async () => {
+    it('remembers a refusal for a minute, because every question to the store counts too', async () => {
         counted = 90_000;
         used = 'all of it';
         await useUp();
@@ -433,6 +490,7 @@ describe('what the cloud may cost', () => {
         expect(commands).toHaveLength(before);
         vi.setSystemTime(Date.now() + 61_000);
         expect((await send(summarize, short)).status).toBe(429);
-        expect(commands.length).toBeGreaterThan(before);
+        // The free store takes half a million commands a month.
+        expect(commands).toHaveLength(before + 2);
     });
 });

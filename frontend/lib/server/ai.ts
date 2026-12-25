@@ -24,7 +24,7 @@ const MODEL = 'claude-haiku-5-5';
 const priceOf = (input: number, output: number): number => (input * 100 + output * 500) * (input > 100_000 ? 5 : 1);
 
 interface Question<Schema extends z.ZodType> {
-    /** Whose share pays. Claude stops when this visitor leaves. */
+    /** Whose share pays. */
     request: Request;
     instructions: string;
     prompt: string;
@@ -37,8 +37,7 @@ interface Question<Schema extends z.ZodType> {
 
 const ask = async <Schema extends z.ZodType>({ request, instructions, prompt, answer, maxTokens, seconds }: Question<Schema>): Promise<z.infer<Schema>> => {
     requireCloud(request);
-    const late = AbortSignal.timeout(seconds * 1000);
-    const signal = AbortSignal.any([request.signal, late]);
+    const signal = AbortSignal.timeout(seconds * 1000);
     /** How often Claude may have worked on this. More than once when the line broke and the question was sent again. */
     let paid = 0;
     const client = new Anthropic({
@@ -55,11 +54,10 @@ const ask = async <Schema extends z.ZodType>({ request, instructions, prompt, an
     const question = { model: MODEL, system: instructions, messages: [{ role: 'user' as const, content: prompt }] };
     const { input_tokens } = await client.messages.countTokens(question, { signal });
     // The count can be a little off, and the shape of the answer is part of the question too.
-    const input = Math.ceil(input_tokens * 1.05) + 1000;
-    const { visitor, settle } = await reserve(request, priceOf(input, maxTokens));
+    const highest = priceOf(Math.ceil(input_tokens * 1.05) + 1000, maxTokens);
+    const { visitor, settle } = await reserve(request, highest);
 
     paid = 0;
-    const started = Date.now();
     const { type, schema } = zodOutputFormat(answer);
     let message: Anthropic.Message | undefined;
     try {
@@ -68,11 +66,9 @@ const ask = async <Schema extends z.ZodType>({ request, instructions, prompt, an
             // Lets Anthropic tell visitors apart when one of them misuses Claude.
             metadata: { user_id: visitor },
         }, { signal }).finalMessage();
-    } catch (error) {
-        throw late.aborted && !request.signal.aborted ? new PublicError('The AI took too long for this text. Try again, or split the document first.', 504) : error;
     } finally {
-        // Without an answer nobody says what it cost. Claude writes less than one token in a millisecond.
-        await settle(paid * (message ? priceOf(message.usage.input_tokens, message.usage.output_tokens) : priceOf(input, Math.min(maxTokens, Date.now() - started))));
+        // Only a finished answer says what it cost. That is also why Claude goes on when the visitor leaves.
+        await settle(paid * (message ? priceOf(message.usage.input_tokens, message.usage.output_tokens) : highest));
     }
 
     if (message.stop_reason === 'refusal') throw new PublicError('The AI declined to work on this text. Try fewer pages, or a browser with its own AI.', 422);
@@ -95,8 +91,7 @@ export const askClaude = <Schema extends z.ZodType>(question: Question<Schema>):
 
 /** Turns an error of the AI service into words for the visitor. The reason goes to the log, for the owner. */
 export const explainCloud = (error: unknown): unknown => {
-    // The visitor cancelled or left. Nobody reads this answer, and nothing went wrong.
-    if (error instanceof Anthropic.APIUserAbortError) return new PublicError('Stopped.', 499);
+    if (error instanceof Anthropic.APIUserAbortError) return new PublicError('The AI took too long for this text. Try again, or split the document first.', 504);
     if (!(error instanceof Anthropic.APIError)) return error;
     console.error(error);
     // A wrong key, model or setting, or a limit that the owner set in the Claude Console. Waiting does not help.
