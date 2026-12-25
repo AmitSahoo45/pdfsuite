@@ -3,6 +3,7 @@ import { MAX_CANVAS_PIXELS, createCanvas, get2d, prepareCanvas, type AnyCanvas }
 import { readChosen } from './chosenFile';
 import { ConnectionError } from './connection';
 import { ENGINES, assetBase, loadAsset, runsInNode } from './engineAssets';
+import { MaskCanvasFactory, MaskFilterFactory } from './pdfMasks';
 import { yieldToPage } from './yieldToPage';
 
 export type PdfjsModule = typeof import('pdfjs-dist');
@@ -11,6 +12,8 @@ export type PdfjsPage = Awaited<ReturnType<PdfjsDocument['getPage']>>;
 
 const onPage = typeof document !== 'undefined';
 const inWorker = !onPage && !runsInNode;
+/** Chrome and Firefox have what pdf.js needs for masks, but only on a page. */
+const drawsMasks = onPage && 'filter' in CanvasRenderingContext2D.prototype;
 
 /** Bytes of the largest picture that is drawn as it is on the screen: an A4 page at 300 dpi. A finer scan is made smaller in the worker. */
 const SCREEN_PICTURE = 4 * 9_000_000;
@@ -30,37 +33,6 @@ export const loadPdfjs = (): Promise<PdfjsModule> => {
     });
     return loader;
 };
-
-class WorkerCanvasFactory {
-    create(width: number, height: number) {
-        const canvas = createCanvas(width, height);
-        return { canvas, context: get2d(canvas) };
-    }
-
-    reset(target: { canvas: AnyCanvas }, width: number, height: number) {
-        target.canvas.width = width;
-        target.canvas.height = height;
-    }
-
-    destroy(target: { canvas: AnyCanvas | null; context: unknown }) {
-        if (target.canvas) {
-            target.canvas.width = 0;
-            target.canvas.height = 0;
-        }
-        target.canvas = null;
-        target.context = null;
-    }
-}
-
-/** SVG filters do not exist in a worker; pages that use them render without the filter. */
-class WorkerFilterFactory {
-    addFilter() { return 'none'; }
-    addHCMFilter() { return 'none'; }
-    addAlphaFilter() { return 'none'; }
-    addLuminosityFilter() { return 'none'; }
-    addHighlightHCMFilter() { return 'none'; }
-    destroy() { }
-}
 
 /** pdf.js only asks its document for a font set and canvases. */
 const workerDocument = () => ({
@@ -125,10 +97,9 @@ export const openPdfjs = async (source: Uint8Array | Blob, password?: string, te
         wasmUrl: assetBase(`${ENGINES.pdfjs}/wasm/`),
         iccUrl: assetBase(`${ENGINES.pdfjs}/iccs/`),
         ...(shared ? { worker: shared.worker } : {}),
+        ...(drawsMasks ? {} : { CanvasFactory: MaskCanvasFactory, FilterFactory: MaskFilterFactory }),
         ...(inWorker ? {
             ownerDocument: workerDocument() as unknown as HTMLDocument,
-            CanvasFactory: WorkerCanvasFactory,
-            FilterFactory: WorkerFilterFactory,
             useWorkerFetch: true,
         } : {}),
     });
