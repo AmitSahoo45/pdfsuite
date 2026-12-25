@@ -50,7 +50,7 @@ const attempt = async (path: string, settings: RequestInit, signal?: AbortSignal
     } catch (error) {
         if (error === AGAIN) return null;
         // BotID keeps a script that did not load or broke later, and would then fail for ever. This event makes it start over.
-        if (!sent.has(stop.signal)) window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('online'));
         // Its script did not load.
         throw error instanceof Event ? new Error(BLOCKED) : error;
     } finally {
