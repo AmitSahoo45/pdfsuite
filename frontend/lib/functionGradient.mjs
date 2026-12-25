@@ -6,15 +6,17 @@
  * pdf.js takes 20 microseconds to work out one colour, and seconds for a page full of points. But the colours of such a
  * gradient depend on one thing only: how far to the right a point lies, how far from the centre, or at which angle.
  *
- * `simple` says that nothing else moves or cuts the gradient, which only triangles can follow.
+ * `simple` says that nothing else moves or cuts the gradient, which only triangles can follow. `known` keeps the colours
+ * for the next gradient with the same function.
  * scripts/vendor.mjs writes this into the worker of pdf.js, so it cannot use anything from outside.
  *
  * @param {(x: number, y: number) => number[]} colorAt
  * @param {number[]} area
  * @param {boolean} simple
+ * @param {Record<string, Map<number, number[]>>} known
  * @returns {{ type: 'axial' | 'radial', line: number[], stops: [place: number, color: number[]][] } | { type: 'mesh', points: number[], colors: number[] }}
  */
-export const functionGradient = (colorAt, [left, right, top, bottom], simple) => {
+export const functionGradient = (colorAt, [left, right, top, bottom], simple, known = {}) => {
     const points = [];
     const colors = [];
     const mesh = { type: 'mesh', points, colors };
@@ -55,7 +57,11 @@ export const functionGradient = (colorAt, [left, right, top, bottom], simple) =>
         return mesh;
     }
 
-    const colorOf = (value) => colorAt(...way.at(value, way.others[0]));
+    const before = known[way.type] ??= new Map();
+    const colorOf = (value) => {
+        if (!before.has(value)) before.set(value, colorAt(...way.at(value, way.others[0])));
+        return before.get(value);
+    };
     const [start, end] = way.line;
     // A power of two, so that whole numbers, where many gradients start again, are among the values. None is close to an end.
     const step = 2 ** Math.ceil(Math.log2((end - start) / 2048));
@@ -99,10 +105,10 @@ export const functionGradient = (colorAt, [left, right, top, bottom], simple) =>
 
     /** Cuts off what lies outside of the area. Every corner has a place and a colour. */
     const cut = (shape) => [[0, 1, left], [0, -1, right], [1, 1, top], [1, -1, bottom]].reduce((corners, [axis, sign, limit]) => corners.flatMap((corner, at) => {
-        const before = corners.at(at - 1);
-        const [there, here] = [before, corner].map((one) => (one[axis] - limit) * sign);
+        const last = corners.at(at - 1);
+        const [there, here] = [last, corner].map((one) => (one[axis] - limit) * sign);
         const part = there / (there - here);
-        const crossing = there < 0 !== here < 0 ? [[...mix(before.slice(0, 2), corner, part), mix(before[2], corner[2], part)]] : [];
+        const crossing = there < 0 !== here < 0 ? [[...mix(last.slice(0, 2), corner, part), mix(last[2], corner[2], part)]] : [];
         return here < 0 ? crossing : [...crossing, corner];
     }), shape);
     for (let at = 1; at < stops.length; at += 1) {

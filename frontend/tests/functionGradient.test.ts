@@ -117,6 +117,30 @@ describe('gradients that a function describes', () => {
         check('mesh', (x, y) => mix(RED, BLUE, clamp(Math.hypot(x, y))), [-1, 1, -1, 1], false);
     });
 
+    // The cards of a web page often have the same gradient, each at a place of its own.
+    it('are quick when the same function was drawn before', () => {
+        const known = {};
+        const draw = (area: Area) => {
+            let asked = 0;
+            const gradient = functionGradient((x: number) => { asked += 1; return x < 0.5 ? RED : YELLOW; }, area, true, known);
+            return { asked, colors: [drawn(gradient, 0.25, 0), drawn(gradient, 0.75, 0)] };
+        };
+        const [first, second] = [draw([-0.001, 1.002, -0.5, 0.5]), draw([-0.002, 1.001, -0.5, 0.5])];
+        expect(first.asked).toBeGreaterThan(1000);
+        expect(second.asked).toBeLessThan(200);
+        expect([first.colors, second.colors]).toEqual([[RED, YELLOW], [RED, YELLOW]]);
+    });
+
+    it('do not take over colours from a part where a function looks different', () => {
+        const known = {};
+        const wedge = (x: number, y: number) => (Math.abs(turn(x, y) * 2 * Math.PI - 5.8) < 0.2 ? BLUE : RED);
+        // Beside the wedge everything has one colour, as in a gradient that runs in one direction.
+        expect(functionGradient(wedge, [5.5, 6, 5, 6], true, known).type).toBe('axial');
+        const gradient = functionGradient(wedge, [-6, 6, -6, 6], true, known);
+        expect(gradient.type).toBe('mesh');
+        for (const [angle, color] of [[5.5, RED], [5.8, BLUE], [6.1, RED]] as const) expect(drawn(gradient, 3 * Math.cos(angle), 3 * Math.sin(angle))).toEqual(color);
+    });
+
     it('do nothing for an empty area', () => {
         expect(functionGradient(() => RED, [1, 1, 0, 5], true)).toEqual({ type: 'mesh', points: [], colors: [] });
     });

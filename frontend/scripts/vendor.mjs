@@ -63,16 +63,20 @@ const isScreenRgb = (space) => {
     return colors.every((value, at) => Math.abs(value - shown[at]) <= 1);
 };
 
-/** A gradient that a function describes, in one of the forms that pdf.js has for other gradients. */
-const functionShading = (dict, space, colorFunction, matrix, box) => {
+/** A gradient that a function describes, in one of the forms that pdf.js has for other gradients. `known` keeps the colours of functions, because the cards of a page often have the same. */
+const functionShading = (dict, space, colorFunction, matrix, box, known) => {
     const area = dict.getArray('Domain') ?? [0, 1, 0, 1];
     const point = new Float32Array(2);
     const parts = new Float32Array(space.numComps);
+    const source = dict.get('Function');
+    const code = source.getBytes && space.name.startsWith('Device') ? JSON.stringify([space.name, source.dict.getArray('Range'), String.fromCharCode(...source.getBytes())]) : '';
+    if (known.size > 50) known.clear();
+    if (code && !known.has(code)) known.set(code, {});
     const { type, line, stops, points, colors } = functionGradient((x, y) => {
         point.set([x, y]);
         colorFunction(point, 0, parts, 0);
         return [...space.getRgb(parts, 0)];
-    }, area, !matrix && !box);
+    }, area, !matrix && !box, known.get(code));
     const [left, right, top, bottom] = area;
     if (type !== 'mesh') return {
         getIR: () => {
@@ -115,7 +119,7 @@ const bundles = [
             if (!worker.includes('new ImageDecoder(') || !worker.includes(profile) || !dict || !worker.includes(unknown))
                 throw new Error('vendor: pdf.worker.min.mjs changed, check how it reads JPEG, colour profiles and gradients.');
             const space = `ColorSpaceUtils.parse({cs:${dict}.getRaw("CS")||${dict}.getRaw("ColorSpace"),xref:${xref},resources:${resources},pdfFunctionFactory:${functions},globalColorSpaceCache:${spaces},localColorSpaceCache:${ownSpaces}})`;
-            const shading = `functionShading(${dict},${space},${functions}.create(${dict}.getRaw("Function"),!0),lookupMatrix(${dict}.getArray("Matrix"),null),lookupNormalRect(${dict}.getArray("BBox"),null))`;
+            const shading = `functionShading(${dict},${space},${functions}.create(${dict}.getRaw("Function"),!0),lookupMatrix(${dict}.getArray("Matrix"),null),lookupNormalRect(${dict}.getArray("BBox"),null),knownColors)`;
             await writeFile(path.join(out, 'pdf.worker.min.mjs'), [
                 '// Changed for PDFSuite: the first five functions were added. isScreenRgb and functionShading are used once each.',
                 `(${addMissing})();`,
@@ -123,6 +127,7 @@ const bundles = [
                 `const isScreenRgb = ${isScreenRgb};`,
                 `const functionGradient = ${functionGradient};`,
                 `const functionShading = ${functionShading};`,
+                'const knownColors = new Map();',
                 worker
                     .replace(profile, `${profile.replace('const', 'let')}if(3===o&&isScreenRgb(t))t=this.rgb;`)
                     .replace(unknown, `case 1:return ${shading};${unknown}`),

@@ -38,10 +38,13 @@ const strengthOf = (mask: AnyCanvas, { byLight, map }: Change, x: number, y: num
     const context = get2d(canvas);
     context.drawImage(mask, -x, -y);
     const image = context.getImageData(0, 0, width, height);
-    const { data } = image;
-    for (let at = 0; at < data.length; at += 4) {
-        const strength = byLight ? Math.round((0.3 * data[at] + 0.59 * data[at + 1] + 0.11 * data[at + 2]) * data[at + 3] / 255) : data[at + 3];
-        data[at + 3] = map ? map[strength] : strength;
+    // A page at 300 dpi has 9 million pixels, so this reads and writes all four values of one at once.
+    const pixels = new Uint32Array(image.data.buffer);
+    for (let at = 0; at < pixels.length; at += 1) {
+        const pixel = pixels[at];
+        const light = byLight ? (77 * (pixel & 255) + 151 * (pixel >>> 8 & 255) + 28 * (pixel >>> 16 & 255) + 128) >>> 8 : 255;
+        const strength = Math.round(light * (pixel >>> 24) / 255);
+        pixels[at] = (map ? map[strength] : strength) << 24;
     }
     context.putImageData(image, 0, 0);
     const part = { canvas, x, y, width, height };
