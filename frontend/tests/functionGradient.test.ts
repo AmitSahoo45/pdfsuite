@@ -108,7 +108,9 @@ describe('gradients that a function describes', () => {
 
     it('are triangles when they run around the clock', () => {
         check('mesh', (x, y) => (turn(x, y) < 0.5 ? mix(RED, YELLOW, turn(x, y) * 2) : mix(YELLOW, BLUE, turn(x, y) * 2 - 1)), [-938.56, 184.1, -495, 299.7]);
-        check('mesh', (x, y) => (turn(x, y) < 0.03 ? RED : BLUE), [-100, 100, -100, 100]);
+        // Slices of a chart, and rings that show how much is done.
+        for (const share of [0.03, 0.3, 0.5, 0.7, 0.85, 0.96]) check('mesh', (x, y) => (turn(x, y) < share ? RED : BLUE), [-100, 100, -100, 100]);
+        check('mesh', (x, y) => (Math.abs(turn(x, y) - 0.9) < 0.05 ? RED : BLUE), [-100, 100, -100, 100]);
     });
 
     it('are triangles when they do anything else, or when their place is not simple', () => {
@@ -133,7 +135,7 @@ describe('gradients that a function describes', () => {
 
     it('do not take over colours from a part where a function looks different', () => {
         const known = {};
-        const wedge = (x: number, y: number) => (Math.abs(turn(x, y) * 2 * Math.PI - 5.8) < 0.2 ? BLUE : RED);
+        const wedge = (x: number, y: number) => (Math.abs(turn(x, y) * 2 * Math.PI - 5.8) < 0.25 ? BLUE : RED);
         // Beside the wedge everything has one colour, as in a gradient that runs in one direction.
         expect(functionGradient(wedge, [5.5, 6, 5, 6], true, known).type).toBe('axial');
         const gradient = functionGradient(wedge, [-6, 6, -6, 6], true, known);
