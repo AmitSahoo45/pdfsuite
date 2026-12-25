@@ -49,10 +49,10 @@ const attempt = async (path: string, settings: RequestInit, signal?: AbortSignal
         return await Promise.race([stopped, fetch(path, { ...settings, signal: stop.signal })]);
     } catch (error) {
         if (error === AGAIN) return null;
-        if (!(error instanceof Event)) throw error;
-        // The script did not load. BotID would take the one that is there for loaded.
-        (error.target as Element).remove();
-        throw new Error(BLOCKED);
+        // BotID keeps a script that did not load or broke later, and would then fail for ever. This event makes it start over.
+        if (!sent.has(stop.signal)) window.dispatchEvent(new Event('online'));
+        // Its script did not load.
+        throw error instanceof Event ? new Error(BLOCKED) : error;
     } finally {
         clearTimeout(patience);
         window.removeEventListener('visibilitychange', again);

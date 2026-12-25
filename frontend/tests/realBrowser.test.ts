@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /** As much of a page as Vercel's own check needs. The check itself is the real one. */
 interface Script { src: string; onload: () => void; onerror: (event: Event) => void; remove: () => void }
 let scripts: Script[];
-/** What becomes of the script of the check: it answers, it is blocked, or it loads and never says anything. */
-let script: 'answers' | 'blocked' | 'silent';
-const answer = () => { (globalThis as unknown as { V_C: { push: (proof: object) => void } }).V_C.push({ b: 0, v: '1', e: 'proof', d: 0 }); };
+/** What becomes of the script of the check: it answers, it is blocked, it loads and never says anything, or it answers once and breaks when it renews itself. */
+let script: 'answers' | 'blocked' | 'silent' | 'breaks';
+const push = (proof: unknown) => { (globalThis as unknown as { V_C: { push: (proof: unknown) => void } }).V_C.push(proof); };
+const PROOF = { b: 0, v: '1', e: 'proof', d: 0 };
+const answer = () => { push(PROOF); };
+const failureOf = (target: unknown) => Object.defineProperty(new Event('error'), 'target', { value: target });
 /** The visitor goes to another tab, or comes back. */
 let page: EventTarget;
 const turn = (hidden: boolean) => { Object.assign(document, { hidden }); page.dispatchEvent(new Event('visibilitychange')); };
@@ -22,6 +25,7 @@ beforeEach(async () => {
     page = new EventTarget();
     vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
     vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+    vi.stubGlobal('dispatchEvent', page.dispatchEvent.bind(page));
     vi.stubGlobal('V_C', undefined);
     vi.stubGlobal('XMLHttpRequest', class { open() { } send() { } setRequestHeader() { } });
     vi.stubGlobal('document', {
@@ -32,8 +36,9 @@ beforeEach(async () => {
             appendChild: (node: Script) => {
                 scripts.push(node);
                 setTimeout(() => {
-                    if (script === 'blocked') { const event = new Event('error'); Object.defineProperty(event, 'target', { value: node }); node.onerror(event); return; }
+                    if (script === 'blocked') { node.onerror(failureOf(node)); return; }
                     if (script === 'answers') answer();
+                    if (script === 'breaks') { let uses = 0; push(() => { uses += 1; return uses === 1 ? PROOF : Promise.reject(failureOf(node)); }); }
                     node.onload();
                 }, 1);
             },
@@ -77,6 +82,42 @@ describe('proof of a real browser', () => {
         expect(left).toHaveLength(0);
         script = 'answers';
         expect((await ask()).ok).toBe(true);
+    });
+
+    it('tells everyone who waits at once that the check is blocked', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'error').mockImplementation(() => { });
+        script = 'blocked';
+        const failures: string[] = [];
+        for (let part = 0; part < 4; part += 1) void ask().catch(({ message }: Error) => { failures.push(message); });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(failures).toHaveLength(4);
+        for (const failure of failures) expect(failure).toContain('blockers');
+    });
+
+    it('starts over the next time when the check broke later', async () => {
+        script = 'breaks';
+        expect((await ask()).ok).toBe(true);
+        await expect(ask()).rejects.toThrow('blockers');
+        script = 'answers';
+        expect((await ask()).ok).toBe(true);
+        expect(left).toHaveLength(2);
+    });
+
+    it.each([['the visitor cancelled', 5000], ['the time was up', 25_000]])('loads the check again when nothing came of it before %s', async (_, wait) => {
+        vi.useFakeTimers();
+        script = 'silent';
+        const visitor = new AbortController();
+        ask(visitor.signal).catch(() => { });
+        await vi.advanceTimersByTimeAsync(wait);
+        visitor.abort();
+        await vi.advanceTimersByTimeAsync(100);
+        script = 'answers';
+        let answered = false;
+        void ask().then(({ ok }) => { answered = ok; });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(answered).toBe(true);
+        expect(left).toHaveLength(1);
     });
 
     it('gives up when the check never ends, and then sends nothing, not even later', async () => {
