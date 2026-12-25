@@ -23,7 +23,7 @@ const runStore = async ({ body, headers, signal }: RequestInit): Promise<Respons
     if (store === 'unreachable') throw new TypeError('fetch failed');
     if (store === 'silent') return new Promise((_, stop) => signal?.addEventListener('abort', () => stop(signal.reason)));
     if (store === 'empty') return Response.json([]);
-    if (store === 'refuses' || new Headers(headers).get('authorization') !== 'Bearer store-key') return Response.json({ error: 'WRONGPASS invalid or missing auth token' }, { status: 401 });
+    if (store === 'refuses' || new Headers(headers).get('authorization') !== `Bearer ${process.env.KV_REST_API_TOKEN}`) return Response.json({ error: 'WRONGPASS invalid or missing auth token' }, { status: 401 });
     const list = JSON.parse(String(body)) as (string | number)[][];
     commands.push(...list);
     return Response.json(list.map(([name, key, value]) => {
@@ -35,7 +35,7 @@ const runStore = async ({ body, headers, signal }: RequestInit): Promise<Respons
 };
 const amounts = () => Object.fromEntries([...counters].map(([key, { amount }]) => [key.split(':').length === 3 ? 'visitor' : key.split('-').length === 3 ? 'day' : 'month', amount]));
 
-interface Asked { url: string; key: string | null; signal: AbortSignal; body: { model: string; max_tokens: number; system: string; output_config: { effort: string; format: { type: string } } } }
+interface Asked { url: string; key: string | null; signal: AbortSignal; body: { model: string; max_tokens: number; system: string; metadata: { user_id: string }; output_config: { effort: string; format: { type: string } } } }
 const asked: Asked[] = [];
 /** An answer, a reason to stop without one, an error status, a line that breaks, or silence. */
 type Answer = object | 'refusal' | 'max_tokens' | 'breaks' | 'silence' | number;
@@ -192,6 +192,14 @@ describe('who may ask', () => {
         nothingHappened();
     });
 
+    it('refuses visitors from places where Anthropic does not allow the use of Claude', async () => {
+        const at = (country: string, region: string) => ({ headers: { 'x-vercel-ip-country': country, 'x-vercel-ip-country-region': region } });
+        // Crimea is one of the parts of Ukraine that are closed.
+        for (const place of [at('RU', 'MOW'), at('CN', 'BJ'), at('UA', '43')]) for (const [route, body] of [[translate, german], [summarize, short]] as const) expect(await send(route, body, place)).toEqual({ status: 451, body: { error: expect.stringContaining('country') } });
+        nothingHappened();
+        for (const place of [at('IN', 'KA'), at('UA', '30')]) expect((await send(translate, german, place)).status).toBe(200);
+    });
+
     it('refuses everybody while the check for robots does not work', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => { });
         person.check = async () => ({});
@@ -260,7 +268,7 @@ describe('what the cloud may cost', () => {
     it('gives one visitor only a part of the day', async () => {
         counted = 90_000;
         used = 'all of it';
-        expect(await useUp()).toEqual({ status: 429, body: { error: expect.stringContaining('your internet connection') } });
+        expect(await useUp()).toEqual({ status: 429, body: { error: expect.stringContaining('Your internet connection') } });
         expect(amounts().visitor).toBeLessThanOrEqual(0.2 * DOLLAR);
         expect((await send(summarize, short, from('198.51.100.9'))).status).toBe(200);
     });
@@ -389,6 +397,23 @@ describe('what the cloud may cost', () => {
         // The next day the same visitor has another name.
         expect([...counters.keys()].filter((key) => key.endsWith(first.split(':')[2]))).toHaveLength(1);
         expect([...counters.keys()].filter((key) => key.split(':').length === 3)).toHaveLength(2);
+    });
+
+    it('gives Anthropic a name for each visitor, and nobody else can find out who it is', async () => {
+        const nameFor = async (address: string) => { await send(translate, german, from(address)); return asked.at(-1)!.body.metadata.user_id; };
+        const name = await nameFor('203.0.113.7');
+        expect(name).toMatch(/^[0-9a-f]{32}$/);
+        expect(await nameFor('203.0.113.7')).toBe(name);
+        expect(await nameFor('203.0.113.8')).not.toBe(name);
+        // Anthropic knows the first key and Upstash the second. Either alone could try all addresses.
+        vi.stubEnv('KV_REST_API_TOKEN', 'other-store-key');
+        expect(await nameFor('203.0.113.7')).not.toBe(name);
+        vi.stubEnv('KV_REST_API_TOKEN', 'store-key');
+        vi.stubEnv('CLAUDE_API_KEY', 'other-console-key');
+        expect(await nameFor('203.0.113.7')).not.toBe(name);
+        vi.stubEnv('CLAUDE_API_KEY', 'console-key');
+        vi.setSystemTime(Date.now() + DAY * 1000);
+        expect(await nameFor('203.0.113.7')).not.toBe(name);
     });
 
     it('lets every counter end by itself, those of visitors within two days', async () => {

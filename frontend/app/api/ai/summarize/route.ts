@@ -26,7 +26,7 @@ const AMOUNT = {
 export const POST = async (request: Request): Promise<Response> => {
     try {
         requireSameOrigin(request);
-        requireCloud();
+        requireCloud(request);
         await requirePerson();
         const body = Body.safeParse(await readJson(request, CLOUD_LIMIT.summarize * 4));
         if (!body.success) throw new PublicError('Some settings are not valid.');

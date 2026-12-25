@@ -191,7 +191,7 @@ const CASES = {
         asked.length = 0;
         const visitor = [...counters.keys()].find((name) => /^cloud:\d{4}-\d\d-\d\d:/.test(name));
         counters.set(visitor, 200_000_000 - 1);
-        return refuse(429, 'You have reached the daily limit');
+        return refuse(429, 'Your internet connection has reached its daily limit');
     },
 };
 

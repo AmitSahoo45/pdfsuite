@@ -17,7 +17,7 @@ const Answer = z.object({ segments: z.array(z.object({ id: z.number(), text: z.s
 export const POST = async (request: Request): Promise<Response> => {
     try {
         requireSameOrigin(request);
-        requireCloud();
+        requireCloud(request);
         await requirePerson();
         const body = Body.safeParse(await readJson(request, 120_000));
         if (!body.success) throw new PublicError('Some settings are not valid.');

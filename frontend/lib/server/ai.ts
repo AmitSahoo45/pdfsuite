@@ -8,9 +8,15 @@ import { CLOUD_SETTINGS } from '@/constants/cloud';
 import { OUT_OF_ORDER, reserve } from './allowance';
 import { PublicError } from './requests';
 
+/** Places that https://www.anthropic.com/legal/supported-regions leaves out. The account of the owner can be closed for visitors from there. */
+const CLOSED = new Set(['AF', 'BY', 'CN', 'CU', 'HK', 'IR', 'KP', 'MM', 'MO', 'RU', 'SY', 'VE', 'XK', 'YE', 'UA-09', 'UA-14', 'UA-23', 'UA-40', 'UA-43', 'UA-65']);
+
 /** The cloud is off until the owner adds a key and the store that counts what it costs. */
-export const requireCloud = (): void => {
+export const requireCloud = ({ headers }: Request): void => {
     if (!CLOUD_SETTINGS.every((name) => process.env[name])) throw new PublicError('The cloud is not set up on this site. Use a browser with its own AI.', 503);
+    // Vercel writes these two headers itself.
+    const country = headers.get('x-vercel-ip-country') ?? '';
+    if (CLOSED.has(country) || CLOSED.has(`${country}-${headers.get('x-vercel-ip-country-region')}`)) throw new PublicError('Claude is not offered in the country you are in. Use a browser with its own AI.', 451);
 };
 
 const MODEL = 'claude-haiku-5-5';
@@ -30,7 +36,7 @@ interface Question<Schema extends z.ZodType> {
 }
 
 const ask = async <Schema extends z.ZodType>({ request, instructions, prompt, answer, maxTokens, seconds }: Question<Schema>): Promise<z.infer<Schema>> => {
-    requireCloud();
+    requireCloud(request);
     const late = AbortSignal.timeout(seconds * 1000);
     const signal = AbortSignal.any([request.signal, late]);
     /** How often Claude may have worked on this. More than once when the line broke and the question was sent again. */
@@ -50,14 +56,18 @@ const ask = async <Schema extends z.ZodType>({ request, instructions, prompt, an
     const { input_tokens } = await client.messages.countTokens(question, { signal });
     // The count can be a little off, and the shape of the answer is part of the question too.
     const input = Math.ceil(input_tokens * 1.05) + 1000;
-    const settle = await reserve(request, priceOf(input, maxTokens));
+    const { visitor, settle } = await reserve(request, priceOf(input, maxTokens));
 
     paid = 0;
     const started = Date.now();
     const { type, schema } = zodOutputFormat(answer);
     let message: Anthropic.Message | undefined;
     try {
-        message = await client.messages.stream({ ...question, max_tokens: maxTokens, output_config: { effort: 'low', format: { type, schema } } }, { signal }).finalMessage();
+        message = await client.messages.stream({
+            ...question, max_tokens: maxTokens, output_config: { effort: 'low', format: { type, schema } },
+            // Lets Anthropic tell visitors apart when one of them misuses Claude.
+            metadata: { user_id: visitor },
+        }, { signal }).finalMessage();
     } catch (error) {
         throw late.aborted && !request.signal.aborted ? new PublicError('The AI took too long for this text. Try again, or split the document first.', 504) : error;
     } finally {
